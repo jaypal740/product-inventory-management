@@ -4,6 +4,12 @@ Import product stock from an Excel file and see it in a sortable, paged table wi
 
 Java 27, Spring Boot 4.2, Apache POI 6, PostgreSQL 18, Angular 22.
 
+## Live demo
+
+https://stock-import.onrender.com
+
+It runs on Render's free plan, set up by `render.yaml`. After 15 idle minutes the backend sleeps, so the next request can take a minute or more. The demo has no login and its data is shared by everyone who visits. The database expires around 29 January 2027.
+
 ## Run
 
 Only Docker is needed.
