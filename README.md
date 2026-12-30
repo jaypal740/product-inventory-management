@@ -4,11 +4,13 @@ Import product stock from an Excel file and see it in a sortable, paged table wi
 
 Java 27, Spring Boot 4.2, Apache POI 6, PostgreSQL 18, Angular 22.
 
+![The inventory table with totals above it](docs/dashboard.png)
+
 ## Live demo
 
 https://stock-import.onrender.com
 
-It runs on Render's free plan, set up by `render.yaml`. After 15 idle minutes the backend sleeps, so the next request can take a minute or more. The demo has no login and its data is shared by everyone who visits. The database expires around 29 January 2027.
+It runs on Render's free plan, set up by `render.yaml`. After 15 idle minutes the backend sleeps, so the next request can take a minute or more. The demo has no login and its data is shared by everyone who visits, so the samples may already be imported. To fit the plan's 512 MB of memory, it accepts at most 10,000 rows per file. The database expires around 29 January 2027.
 
 ## Run
 
@@ -20,7 +22,7 @@ docker compose up --build
 
 Open http://localhost:8080 and import these files from `frontend/public/samples/`, in this order:
 
-1. `inventory-valid.xlsx` (also behind **Download sample** on the page): 36 rows, all accepted, some with formulas
+1. `inventory-valid.xlsx` (also under **Sample files** on the page, with a blank template): 36 rows, all accepted, some with formulas
 2. `inventory-with-errors.xlsx`: 6 rows are imported, 9 are rejected for different reasons, and 1 is already in the inventory
 
 Optional settings, as environment variables or in a `.env` file:
@@ -29,13 +31,14 @@ Optional settings, as environment variables or in a `.env` file:
 |---|---|---|
 | `APP_PORT` | `8080` | Port on your machine |
 | `APP_TIMEZONE` | `UTC` | Decides which day is "today" for stock age, e.g. `Asia/Kolkata` |
+| `IMPORT_MAX_ROWS` | `50000` | Most rows in one file. 50,000 rows need 1 GB of memory for the backend |
 | `DB_PASSWORD` | `inventory` | Only applied when the database is first created |
 
 `docker compose down` keeps the data. Add `-v` to delete it.
 
 ## Import rules
 
-The whole file is rejected if it is not an Excel workbook (judged by content, not file name), is larger than 10 MB, has more than 50,000 rows, is password-protected, has no data rows, or lacks one of the six columns. Only the first sheet is read. Columns can be in any order.
+The whole file is rejected if it is not an Excel workbook (judged by content, not file name), is larger than 10 MB, has more than 50,000 rows or 50 MB of unzipped content, is password-protected, has no data rows, or lacks one of the six columns. Only the first sheet is read. Columns can be in any order.
 
 Otherwise valid rows are saved, and each rejected row is listed with its Excel row number, column and reason.
 
@@ -44,7 +47,7 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 | Product SKU, Product Name, Category | Any text. Required. |
 | Purchase Date | `yyyy-MM-dd`, `dd/MM/yyyy`, `dd-MM-yyyy`, `dd-MMM-yyyy`, or an Excel date. From 1900 up to today. |
 | Unit Price | Zero or more, rounded to 2 decimals. Text such as `$1,200.50` also works. |
-| Quantity | Whole number, zero or more |
+| Quantity | Whole number, zero or more, without a currency symbol |
 
 **Duplicates.** SKU + Purchase Date is unique. If a file repeats a pair, the first valid row is kept and the others are rejected. A row that an earlier import stored is skipped, reported separately, and the stored values stay unchanged. The database enforces the rule too, so simultaneous uploads cannot store a pair twice.
 
