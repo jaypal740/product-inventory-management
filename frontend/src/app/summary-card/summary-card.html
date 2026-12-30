@@ -1,0 +1,19 @@
+<dl>
+  <div>
+    <dt>Total products</dt>
+    <dd>{{ (summary()?.productCount | number) ?? '–' }}</dd>
+    @if (summary(); as figures) {
+      <dd class="detail">
+        {{ figures.entryCount | number }} stock {{ figures.entryCount === 1 ? 'entry' : 'entries' }}
+      </dd>
+    }
+  </div>
+  <div>
+    <dt>Total inventory value</dt>
+    <dd>{{ (summary()?.inventoryValue | currency: 'USD') ?? '–' }}</dd>
+  </div>
+  <div>
+    <dt>Average stock age</dt>
+    <dd>{{ averageAge() }}</dd>
+  </div>
+</dl>

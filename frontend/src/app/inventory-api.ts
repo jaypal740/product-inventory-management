@@ -1,0 +1,94 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+
+export type ProductSortField =
+  'sku' | 'name' | 'category' | 'purchaseDate' | 'unitPrice' | 'quantity' | 'stockAgeDays';
+
+export interface ProductQuery {
+  page: number;
+  size: number;
+  sort: ProductSortField;
+  direction: 'asc' | 'desc';
+}
+
+export interface Product {
+  id: number;
+  sku: string;
+  name: string;
+  category: string;
+  /** Calendar date, yyyy-MM-dd. */
+  purchaseDate: string;
+  unitPrice: number;
+  quantity: number;
+  stockAgeDays: number;
+}
+
+export interface ProductPage {
+  content: Product[];
+  page: { size: number; number: number; totalElements: number; totalPages: number };
+}
+
+export interface InventorySummary {
+  productCount: number;
+  entryCount: number;
+  inventoryValue: number;
+  averageStockAgeDays: number | null;
+}
+
+export interface RowError {
+  row: number;
+  column: string;
+  message: string;
+}
+
+export interface ImportResult {
+  totalRows: number;
+  imported: number;
+  rejected: number;
+  errors: RowError[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class InventoryApi {
+  private readonly http = inject(HttpClient);
+
+  products({ page, size, sort, direction }: ProductQuery): Observable<ProductPage> {
+    return this.http.get<ProductPage>('/api/products', {
+      params: { page, size, sort: `${sort},${direction}` },
+    });
+  }
+
+  summary(): Observable<InventorySummary> {
+    return this.http.get<InventorySummary>('/api/products/summary');
+  }
+
+  importFile(file: File): Observable<ImportResult> {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<ImportResult>('/api/imports', body);
+  }
+}
+
+export function describeFailure(error: unknown): string {
+  if (!(error instanceof HttpErrorResponse)) {
+    return 'The request failed.';
+  }
+  if (error.status === 0) {
+    return 'Cannot reach the server. Check your connection and try again.';
+  }
+  const problem = error.error as { detail?: unknown } | null;
+  if (typeof problem?.detail === 'string') {
+    return problem.detail;
+  }
+  switch (error.status) {
+    case 413:
+      return 'The file is too large to upload.';
+    case 502:
+      return 'The server is not responding (502). Try again in a moment.';
+    case 504:
+      return 'The server took too long to respond (504).';
+    default:
+      return `The request failed with status ${error.status}.`;
+  }
+}

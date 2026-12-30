@@ -1,0 +1,354 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { App } from './app';
+import { ImportResult, InventorySummary, Product, ProductPage } from './inventory-api';
+import { settle } from './testing';
+
+const widget: Product = {
+  id: 1,
+  sku: 'WID-1',
+  name: 'Widget',
+  category: 'Hardware',
+  purchaseDate: '2026-01-31',
+  unitPrice: 1234.5,
+  quantity: 1200,
+  stockAgeDays: 333,
+};
+
+const summary: InventorySummary = {
+  productCount: 1,
+  entryCount: 2,
+  inventoryValue: 5000,
+  averageStockAgeDays: 142,
+};
+
+function pageOf(content: Product[], totalElements = content.length, number = 0): ProductPage {
+  return {
+    content,
+    page: { size: 10, number, totalElements, totalPages: Math.ceil(totalElements / 10) },
+  };
+}
+
+describe('Dashboard', () => {
+  let fixture: ComponentFixture<App>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(App);
+    root = fixture.nativeElement as HTMLElement;
+    TestBed.tick();
+  });
+
+  afterEach(() => http.verify({ ignoreCancelled: true }));
+
+  const productsRequest = (): TestRequest => http.expectOne((r) => r.url === '/api/products');
+  const summaryRequest = (): TestRequest => http.expectOne('/api/products/summary');
+  const text = (selector = 'main'): string =>
+    (root.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const button = (label: string): HTMLButtonElement => {
+    const found = Array.from(root.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === label,
+    );
+    if (!found) {
+      throw new Error(`No button "${label}"`);
+    }
+    return found;
+  };
+  const params = (request: TestRequest) => ({
+    page: request.request.params.get('page'),
+    size: request.request.params.get('size'),
+    sort: request.request.params.get('sort'),
+  });
+
+  async function load(page = pageOf([widget], 25)): Promise<void> {
+    productsRequest().flush(page);
+    summaryRequest().flush(summary);
+    await settle();
+  }
+
+  async function click(element: Element | null): Promise<void> {
+    (element as HTMLElement).click();
+    await settle();
+  }
+
+  const header = (column: string) => root.querySelector(`th.mat-column-${column}`);
+  const nextPage = () => root.querySelector('button[aria-label="Next page"]');
+
+  async function choose(file: File): Promise<void> {
+    const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await settle();
+  }
+
+  const workbook = new File(['x'], 'stock.xlsx');
+
+  it('asks for the newest purchases first', async () => {
+    const request = productsRequest();
+    expect(params(request)).toEqual({ page: '0', size: '10', sort: 'purchaseDate,desc' });
+    request.flush(pageOf([widget]));
+    summaryRequest().flush(summary);
+    await settle();
+  });
+
+  it('shows a product row with its purchase date unshifted', async () => {
+    await load();
+
+    const cells = Array.from(root.querySelectorAll('tbody tr td')).map((td) =>
+      td.textContent?.trim(),
+    );
+    expect(cells).toEqual([
+      'WID-1',
+      'Widget',
+      'Hardware',
+      '31 Jan 2026',
+      '$1,234.50',
+      '1,200',
+      '333',
+    ]);
+  });
+
+  it('shows the summary figures', async () => {
+    await load();
+
+    expect(text('app-summary-card')).toContain('$5,000.00');
+    expect(text('app-summary-card')).toContain('142 days');
+  });
+
+  it('sorts on the server and returns to the first page', async () => {
+    await load();
+    await click(nextPage());
+    const second = productsRequest();
+    expect(params(second).page).toBe('1');
+    second.flush(pageOf([widget], 25, 1));
+    await settle();
+
+    await click(header('sku'));
+
+    const sorted = productsRequest();
+    expect(params(sorted)).toEqual({ page: '0', size: '10', sort: 'sku,asc' });
+    sorted.flush(pageOf([widget], 25));
+    await settle();
+  });
+
+  it('reverses the direction instead of clearing the sort', async () => {
+    await load();
+
+    await click(header('purchaseDate'));
+    const ascending = productsRequest();
+    expect(params(ascending).sort).toBe('purchaseDate,asc');
+    ascending.flush(pageOf([widget]));
+    await settle();
+
+    await click(header('purchaseDate'));
+    const descending = productsRequest();
+    expect(params(descending).sort).toBe('purchaseDate,desc');
+    descending.flush(pageOf([widget]));
+    await settle();
+  });
+
+  it('requests the chosen page size', async () => {
+    await load();
+
+    await click(root.querySelector('.mat-mdc-select-trigger'));
+    const option = Array.from(document.querySelectorAll('mat-option')).find(
+      (o) => o.textContent?.trim() === '25',
+    );
+    await click(option!);
+
+    const request = productsRequest();
+    expect(params(request)).toEqual({ page: '0', size: '25', sort: 'purchaseDate,desc' });
+    request.flush(pageOf([widget], 25));
+    await settle();
+  });
+
+  it('cancels a superseded request so it cannot overwrite a newer one', async () => {
+    await load();
+
+    await click(header('sku'));
+    const older = productsRequest();
+    await click(header('name'));
+    const newer = productsRequest();
+
+    expect(older.cancelled).toBe(true);
+    newer.flush(pageOf([{ ...widget, name: 'Newer' }]));
+    await settle();
+    expect(text('tbody')).toContain('Newer');
+  });
+
+  it('keeps the old rows while loading the next page', async () => {
+    await load();
+
+    await click(nextPage());
+
+    expect(text('tbody')).toContain('WID-1');
+    expect(text()).toContain('Loading…');
+    productsRequest().flush(pageOf([widget], 25, 1));
+    await settle();
+    expect(text()).not.toContain('Loading…');
+  });
+
+  it('says when there are no products', async () => {
+    await load(pageOf([]));
+
+    expect(text()).toContain('No products yet. Import an Excel file to get started.');
+    expect(root.querySelector('table')).toBeNull();
+  });
+
+  it('offers a retry when loading fails', async () => {
+    productsRequest().flush('<html>Bad gateway</html>', { status: 502, statusText: 'Bad Gateway' });
+    summaryRequest().flush(summary);
+    await settle();
+    expect(text('[role=alert]')).toContain(
+      'Could not load products. The server is not responding (502).',
+    );
+    expect(text()).not.toContain('No products yet');
+
+    await click(button('Retry'));
+    await load();
+
+    expect(root.querySelector('[role=alert]')).toBeNull();
+    expect(text('tbody')).toContain('WID-1');
+  });
+
+  it('reports a failed summary and still lists products', async () => {
+    productsRequest().flush(pageOf([widget]));
+    summaryRequest().error(new ProgressEvent('error'));
+    await settle();
+
+    expect(text('[role=alert]')).toContain('Could not load the summary. Cannot reach the server.');
+    expect(text('tbody')).toContain('WID-1');
+
+    await click(button('Retry'));
+    await load();
+  });
+
+  it('opens the file picker from the Import data button', async () => {
+    await load();
+    const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+    const open = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+
+    button('Import data').click();
+
+    expect(open).toHaveBeenCalled();
+    expect(input.accept).toBe('.xlsx,.xls');
+  });
+
+  it('uploads the chosen file and blocks a second import meanwhile', async () => {
+    await load();
+    const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+    const reset = vi.fn();
+    Object.defineProperty(input, 'value', { set: reset, get: () => '' });
+
+    await choose(workbook);
+
+    const upload = http.expectOne('/api/imports');
+    expect(upload.request.method).toBe('POST');
+    expect((upload.request.body as FormData).get('file')).toBeInstanceOf(File);
+    expect(button('Importing…').disabled).toBe(true);
+    expect(reset).toHaveBeenCalledWith('');
+
+    upload.flush({ totalRows: 1, imported: 1, rejected: 0, errors: [] } satisfies ImportResult);
+    await settle();
+    expect(button('Import data').disabled).toBe(false);
+    await load();
+  });
+
+  it('shows the import outcome and reloads from the first page', async () => {
+    await load();
+    await click(nextPage());
+    productsRequest().flush(pageOf([widget], 25, 1));
+    await settle();
+
+    await choose(workbook);
+    http.expectOne('/api/imports').flush({
+      totalRows: 45,
+      imported: 42,
+      rejected: 3,
+      errors: [{ row: 7, column: 'Quantity', message: 'Quantity must be a whole number' }],
+    } satisfies ImportResult);
+    await settle();
+
+    expect(text('[role=status].import-counts')).toBe('42 rows imported, 3 rejected');
+    expect(text('app-import-result tbody')).toContain('Quantity must be a whole number');
+    const products = productsRequest();
+    expect(params(products).page).toBe('0');
+    products.flush(pageOf([widget]));
+    summaryRequest().flush({ ...summary, inventoryValue: 9000 });
+    await settle();
+    expect(text('app-summary-card')).toContain('$9,000.00');
+
+    await click(button('Dismiss'));
+    expect(text('app-import-result')).toBe('');
+  });
+
+  it('reloads the summary after an import even if an older request is pending', async () => {
+    productsRequest().flush(pageOf([widget]));
+    const stale = summaryRequest();
+
+    await choose(workbook);
+    http.expectOne('/api/imports').flush({ totalRows: 1, imported: 1, rejected: 0, errors: [] });
+    await settle();
+
+    expect(stale.cancelled).toBe(true);
+    await load();
+  });
+
+  const failures = [
+    {
+      name: 'the problem detail',
+      body: { title: 'Bad Request', detail: 'The file has no "SKU" column.' },
+      status: 400,
+      message: 'The file has no "SKU" column.',
+    },
+    {
+      name: 'a plain message for a proxy 413',
+      body: '<html>413 Request Entity Too Large</html>',
+      status: 413,
+      message: 'The file is too large to upload.',
+    },
+    {
+      name: 'a plain message for a proxy 504',
+      body: '<html>504 Gateway Time-out</html>',
+      status: 504,
+      message: 'The server took too long to respond (504).',
+    },
+  ];
+
+  for (const failure of failures) {
+    it(`shows ${failure.name} when an import fails`, async () => {
+      await load();
+      await choose(workbook);
+
+      http
+        .expectOne('/api/imports')
+        .flush(failure.body, { status: failure.status, statusText: 'Error' });
+      await settle();
+
+      expect(text('[role=alert]')).toContain(failure.message);
+      expect(button('Import data').disabled).toBe(false);
+    });
+  }
+
+  it('says the server is unreachable when the upload gets no response', async () => {
+    await load();
+    await choose(workbook);
+
+    http.expectOne('/api/imports').error(new ProgressEvent('error'));
+    await settle();
+
+    expect(text('[role=alert]')).toContain(
+      'Cannot reach the server. Check your connection and try again.',
+    );
+  });
+});

@@ -1,0 +1,39 @@
+<section [class.present]="result()">
+  <div class="heading">
+    <!-- Stays in the DOM so screen readers announce the text when it arrives. -->
+    <p class="import-counts" role="status">{{ counts() }}</p>
+    @if (result()) {
+      <button matButton="outlined" type="button" (click)="dismissed.emit()">Dismiss</button>
+    }
+  </div>
+
+  @if (result(); as outcome) {
+    @if (outcome.errors.length > shownErrors().length) {
+      <p class="note">
+        Showing the first {{ shownErrors().length }} of {{ outcome.errors.length }} problems
+      </p>
+    }
+    @if (shownErrors().length) {
+      <div class="scroll" tabindex="0" role="region" aria-label="Rejected rows">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col" class="number">Row</th>
+              <th scope="col">Column</th>
+              <th scope="col">Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (error of shownErrors(); track $index) {
+              <tr>
+                <td class="number">{{ error.row }}</td>
+                <td>{{ error.column }}</td>
+                <td>{{ error.message }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</section>
