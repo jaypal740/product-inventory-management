@@ -33,6 +33,9 @@ class CellReader {
     private static final Pattern NUMBER = Pattern.compile("(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)");
     private static final Pattern AMOUNT = Pattern.compile("-?\\p{Sc}?\\s*" + NUMBER);
 
+    /** Any symbol but $, or a cell format such as [$CHF-807]. In [$-409] and [$$-409] there is no other currency. */
+    private static final Pattern FOREIGN_CURRENCY = Pattern.compile("[\\p{Sc}&&[^$]]|\\[\\$(?!US|\\$|-)");
+
     private static final DateTimeFormatter DATE = new DateTimeFormatterBuilder()
             .parseCaseInsensitive()
             .appendPattern("[uuuu-MM-dd][d/M/uuuu][d-M-uuuu][d-MMM-uuuu]")
@@ -72,8 +75,20 @@ class CellReader {
 
     BigDecimal price(Cell cell) throws InvalidCellException {
         BigDecimal price = number(cell, AMOUNT);
+        requireDollars(cell);
         requireBetweenZeroAnd(MAX_PRICE, price);
         return price.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void requireDollars(Cell cell) throws InvalidCellException {
+        CellValue value = required(cell);
+        String source = value.getCellType() == CellType.STRING
+                ? value.getStringValue()
+                : cell.getCellStyle().getDataFormatString();
+        // A damaged workbook can refer to a format that does not exist.
+        if (source != null && FOREIGN_CURRENCY.matcher(source).find()) {
+            throw new InvalidCellException("must be in US dollars, found %s".formatted(asText(cell, value)));
+        }
     }
 
     int quantity(Cell cell) throws InvalidCellException {

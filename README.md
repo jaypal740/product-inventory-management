@@ -46,7 +46,7 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 |---|---|
 | Product SKU, Product Name, Category | Any text. Required. |
 | Purchase Date | `yyyy-MM-dd`, `dd/MM/yyyy`, `dd-MM-yyyy`, `dd-MMM-yyyy`, or an Excel date. From 1900 up to today. |
-| Unit Price | Zero or more, rounded to 2 decimals. Text such as `$1,200.50` also works. |
+| Unit Price | Zero or more, rounded to 2 decimals. Text such as `$1,200.50` also works. Other currencies are rejected. |
 | Quantity | Whole number, zero or more, without a currency symbol |
 
 **Duplicates.** SKU + Purchase Date is unique. If a file repeats a pair, the first valid row is kept and the others are rejected. A row that an earlier import stored is skipped, reported separately, and the stored values stay unchanged. The database enforces the rule too, so simultaneous uploads cannot store a pair twice.
@@ -60,7 +60,7 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 - **Average stock age** is a plain average over entries, not weighted by quantity.
 - **SKUs are case-sensitive:** `ab-1` and `AB-1` are different products. Extra and non-breaking spaces are ignored.
 - **Slash dates are day first:** `03/04/2026` is 3 April.
-- **All prices are in one currency**, shown as USD, because the file has no currency column. A currency symbol in the file is ignored.
+- **All prices are in one currency**, shown as USD, because the file has no currency column. A price marked in another currency, by a typed symbol or by the cell's format, is rejected.
 
 ## API
 

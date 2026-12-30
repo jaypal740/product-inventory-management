@@ -102,7 +102,7 @@ class InventorySheetReaderTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {"$1,200.50|1200.50", "1200.5|1200.50", "€ 12|12.00", "0|0.00", "9.995|10.00"})
+    @CsvSource(delimiter = '|', value = {"$1,200.50|1200.50", "1200.5|1200.50", "$ 12|12.00", "0|0.00", "9.995|10.00"})
     void readsPricesStoredAsText(String text, BigDecimal expected) {
         assertThat(readSingle("SKU", "2026-01-31", text, 1).unitPrice()).isEqualTo(expected);
     }
@@ -112,11 +112,46 @@ class InventorySheetReaderTest {
             "-5|must be zero or more, found -5",
             "-$5|must be zero or more, found -5",
             "-0.001|must be zero or more, found -0.001",
+            "€ 12|must be in US dollars, found € 12",
+            "₹1,200.50|must be in US dollars, found ₹1,200.50",
             "12,50|'12,50' is not a number",
             "free|'free' is not a number",
             "10000000000|must not exceed 9999999999.99"})
     void rejectsBadPrices(String price, String message) {
         assertThat(errorFor("SKU", "2026-01-31", price, 1)).isEqualTo(new RowError(2, "Unit Price", message));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "[$₹-4009]#,##0.00|₹1,200.00",
+            "#,##0.00 [$€-407]|1,200.00 €",
+            "\"£\"#,##0.00|£1,200.00",
+            "[$CHF-807] #,##0.00|CHF 1,200.00"})
+    void rejectsPricesFormattedInAnotherCurrency(String format, String shown) throws Exception {
+        var sheet = reader.read(priceWithFormat(format));
+
+        assertThat(sheet.errors())
+                .containsExactly(new RowError(2, "Unit Price", "must be in US dollars, found " + shown));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "General", "#,##0.00", "$#,##0.00", "[$$-409]#,##0.00", "[$-409]#,##0.00", "[$USD] #,##0.00",
+            "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)"})
+    void acceptsPricesFormattedInDollarsOrWithoutCurrency(String format) throws Exception {
+        assertThat(reader.read(priceWithFormat(format)).entries()).singleElement()
+                .satisfies(entry -> assertThat(entry.unitPrice()).isEqualTo("1200.00"));
+    }
+
+    private static InputStreamSource priceWithFormat(String format) throws Exception {
+        var source = withRows(row("SKU", "Name", "Category", "2026-01-31", 1200, 1));
+        try (var workbook = new XSSFWorkbook(source.getInputStream()); var out = new ByteArrayOutputStream()) {
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat(format));
+            workbook.getSheetAt(0).getRow(1).getCell(4).setCellStyle(style);
+            workbook.write(out);
+            return new ByteArrayResource(out.toByteArray());
+        }
     }
 
     @Test
