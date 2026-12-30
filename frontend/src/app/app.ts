@@ -1,4 +1,3 @@
-import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import {
   Component,
   Resource,
@@ -9,27 +8,23 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { rxResource, takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatFormField } from '@angular/material/form-field';
-import { MatInput } from '@angular/material/input';
 import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
-import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
-import { MatOption, MatSelect } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
-import { MatTableModule } from '@angular/material/table';
-import { Subject, debounceTime, finalize, map, timer } from 'rxjs';
+import { finalize, map, timer } from 'rxjs';
+import { FileDrop } from './file-drop/file-drop';
 import { ImportReport, ImportReportData, describeOutcome } from './import-report/import-report';
 import {
   InventoryApi,
+  ProductFilter,
   ProductQuery,
-  ProductSortField,
   describeFailure,
   isResponseLost,
 } from './inventory-api';
-import { paginatorLabels } from './paginator-labels';
+import { ProductFilters } from './product-filters/product-filters';
+import { ProductTable } from './product-table/product-table';
 import { SummaryCard } from './summary-card/summary-card';
 
 // Set by the build. Only the hosted demo is shared by strangers.
@@ -43,36 +38,11 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
   });
 }
 
-function carriesFiles(event: DragEvent): boolean {
-  return event.dataTransfer?.types.includes('Files') ?? false;
-}
-
 @Component({
   selector: 'app-root',
-  imports: [
-    CurrencyPipe,
-    DatePipe,
-    DecimalPipe,
-    MatButton,
-    MatFormField,
-    MatInput,
-    MatMenuModule,
-    MatOption,
-    MatPaginator,
-    MatSelect,
-    MatSort,
-    MatSortHeader,
-    MatTableModule,
-    SummaryCard,
-  ],
-  providers: [{ provide: MatPaginatorIntl, useFactory: paginatorLabels }],
+  imports: [MatButton, MatMenuModule, FileDrop, ProductFilters, ProductTable, SummaryCard],
   templateUrl: './app.html',
   styleUrl: './app.scss',
-  host: {
-    '(window:dragenter)': 'startDrag($event)',
-    '(window:dragover)': 'allowDrop($event)',
-    '(window:drop)': 'drop($event)',
-  },
 })
 export class App {
   private readonly api = inject(InventoryApi);
@@ -80,36 +50,23 @@ export class App {
   private readonly snackBar = inject(MatSnackBar);
   private readonly samplesMenu = viewChild.required(MatMenuTrigger);
 
-  protected readonly columns: ProductSortField[] = [
-    'sku',
-    'name',
-    'category',
-    'purchaseDate',
-    'unitPrice',
-    'quantity',
-    'stockAgeDays',
-  ];
-
   protected readonly query = signal<ProductQuery>({
     page: 0,
     size: 10,
     sort: 'purchaseDate',
     direction: 'desc',
-    search: '',
-    category: '',
   });
-  protected readonly searchText = signal('');
-  private readonly typed = new Subject<string>();
+  protected readonly filter = signal<ProductFilter>({ search: '', category: '' });
 
   // reload() is ignored while a request is in flight, which would keep pre-import figures.
   private readonly stockRevision = signal(0);
 
   protected readonly products = rxResource({
-    params: () => this.query(),
-    stream: ({ params }) =>
+    params: () => ({ query: this.query(), filter: this.filter() }),
+    stream: ({ params: { query, filter } }) =>
       this.api
-        .products(params)
-        .pipe(map((page) => ({ ...page, filtered: !!(params.search || params.category) }))),
+        .products(query, filter)
+        .pipe(map((page) => ({ ...page, filtered: !!(filter.search || filter.category) }))),
   });
   protected readonly categories = rxResource({
     params: () => this.stockRevision(),
@@ -144,43 +101,10 @@ export class App {
     initialValue: false,
   });
   protected readonly importing = signal(false);
-  protected readonly dragging = signal(false);
 
-  constructor() {
-    this.typed.pipe(debounceTime(250), takeUntilDestroyed()).subscribe((text) => {
-      const search = text.trim();
-      if (search !== this.query().search) {
-        this.query.update((query) => ({ ...query, page: 0, search }));
-      }
-    });
-  }
-
-  protected search(text: string): void {
-    this.searchText.set(text);
-    this.typed.next(text);
-  }
-
-  protected filterByCategory(category: string): void {
-    this.query.update((query) => ({ ...query, page: 0, category }));
-  }
-
-  protected clearFilters(): void {
-    // Also replaces a search that is still waiting for the typing to stop.
-    this.search('');
-    this.query.update((query) => ({ ...query, page: 0, search: '', category: '' }));
-  }
-
-  protected changeSort({ active, direction }: Sort): void {
-    this.query.update((query) => ({
-      ...query,
-      page: 0,
-      sort: active as ProductSortField,
-      direction: direction || 'asc',
-    }));
-  }
-
-  protected changePage({ pageIndex, pageSize }: PageEvent): void {
-    this.query.update((query) => ({ ...query, page: pageIndex, size: pageSize }));
+  protected changeFilter(filter: ProductFilter): void {
+    this.filter.set(filter);
+    this.query.update((query) => ({ ...query, page: 0 }));
   }
 
   protected retry(): void {
@@ -199,7 +123,7 @@ export class App {
 
   /** Without filters, because they could hide the rows that were just imported. */
   private reloadFromFirstPage(): void {
-    this.clearFilters();
+    this.changeFilter({ search: '', category: '' });
     this.stockRevision.update((revision) => revision + 1);
   }
 
@@ -219,46 +143,7 @@ export class App {
     }
   }
 
-  private canImport(): boolean {
-    return !this.importing() && this.dialog.openDialogs.length === 0;
-  }
-
-  protected startDrag(event: DragEvent): void {
-    if (carriesFiles(event) && this.canImport()) {
-      this.dragging.set(true);
-    }
-  }
-
-  // Without preventDefault here and in drop(), the browser would leave the page to open the file.
-  protected allowDrop(event: DragEvent): void {
-    if (carriesFiles(event)) {
-      event.preventDefault();
-      event.dataTransfer!.dropEffect = this.canImport() ? 'copy' : 'none';
-    }
-  }
-
-  protected drop(event: DragEvent): void {
-    if (!carriesFiles(event)) {
-      return;
-    }
-    event.preventDefault();
-    this.dragging.set(false);
-    if (!this.canImport()) {
-      return;
-    }
-    const files = event.dataTransfer!.files;
-    if (files.length !== 1) {
-      this.snackBar.open('Drop one file at a time.', undefined, { duration: 6000 });
-    } else if (!/\.xlsx?$/i.test(files[0].name)) {
-      this.snackBar.open(`${files[0].name} is not an .xlsx or .xls file.`, undefined, {
-        duration: 6000,
-      });
-    } else {
-      this.importFile(files[0]);
-    }
-  }
-
-  private importFile(file: File): void {
+  protected importFile(file: File): void {
     // A file can be dropped while the menu is open, which would then cover the report.
     this.samplesMenu().closeMenu();
     this.snackBar.dismiss();

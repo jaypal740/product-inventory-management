@@ -1,0 +1,27 @@
+:host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+:host(:last-child) {
+  border-bottom: 0;
+}
+
+.search {
+  flex: 0 1 20rem;
+}
+
+.category {
+  flex: 0 1 14rem;
+}
+
+@media (max-width: 30rem) {
+  .search,
+  .category {
+    flex: 1 1 100%;
+  }
+}

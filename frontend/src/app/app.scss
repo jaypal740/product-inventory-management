@@ -87,27 +87,6 @@ header button {
   overflow: hidden;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.filters:last-child {
-  border-bottom: 0;
-}
-
-.search {
-  flex: 0 1 20rem;
-}
-
-.category {
-  flex: 0 1 14rem;
-}
-
 .no-match {
   margin: 0;
   padding: 2rem 1rem;
@@ -115,132 +94,9 @@ header button {
   color: var(--text-muted);
 }
 
-// Covers the page, so only leaving the window ends the drag and not moving between elements.
-.drop {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  border: 3px dashed var(--mat-sys-primary);
-  background: rgb(255 255 255 / 90%);
-}
-
-.drop p {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  pointer-events: none;
-}
-
-.scroll {
-  overflow-x: auto;
-}
-
-.scroll:focus-visible {
-  outline-offset: -2px;
-}
-
-table {
-  width: 100%;
-}
-
-th,
-td {
-  white-space: nowrap;
-}
-
-td {
-  padding-top: 0.5rem;
-  padding-bottom: 0.5rem;
-}
-
-td.text {
-  max-width: 20rem;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-// Stays on one line unless it is unusually long, which min-width on a cell cannot promise.
-td.sku span {
-  display: block;
-  width: max-content;
-  max-width: 14rem;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-td.name {
-  min-width: 10rem;
-}
-
-.number {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-mat-paginator {
-  border-top: 1px solid var(--border);
-}
-
-// Tighter cells and two-line headings keep all seven columns visible on a tablet.
-@media (max-width: 64rem) {
-  th,
-  td {
-    padding-right: 0.375rem;
-    padding-left: 0.375rem;
-    font-size: 0.8125rem;
-  }
-
-  th {
-    white-space: normal;
-  }
-
-  th:first-of-type,
-  td:first-of-type {
-    padding-left: 0.75rem;
-  }
-
-  th:last-of-type,
-  td:last-of-type {
-    padding-right: 0.75rem;
-  }
-
-  td.text:not(.name) {
-    min-width: 5.5rem;
-  }
-
-  td.sku span {
-    max-width: 9rem;
-  }
-}
-
-// On a phone the table scrolls sideways, so the SKU stays put to identify each row.
-@media (max-width: 40rem) {
-  th {
-    white-space: nowrap;
-  }
-
-  td.sku span {
-    max-width: 7.5rem;
-  }
-}
-
-// Below this width the columns no longer all fit, so mark the edge they slide under.
-@media (max-width: 47.99rem) {
-  .mat-mdc-table-sticky {
-    border-right: 1px solid var(--border);
-  }
-}
-
 @media (max-width: 30rem) {
   h1 {
     flex-basis: 100%;
-  }
-
-  .search,
-  .category {
-    flex: 1 1 100%;
   }
 
   header .samples {

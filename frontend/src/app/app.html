@@ -74,127 +74,21 @@
       }
     } @else {
       <section class="products">
-        <div class="filters" role="search">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
-            <input
-              #searchInput
-              matInput
-              type="search"
-              maxlength="255"
-              placeholder="Search SKU or name"
-              aria-label="Search SKU or name"
-              [value]="searchText()"
-              (input)="search(searchInput.value)"
-            />
-          </mat-form-field>
-          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="category">
-            <mat-select
-              aria-label="Category"
-              [value]="query().category"
-              (selectionChange)="filterByCategory($event.value)"
-            >
-              <mat-option value="">All categories</mat-option>
-              @for (category of shownCategories(); track category) {
-                <mat-option [value]="category">{{ category }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          @if (searchText() || query().category) {
-            <button matButton type="button" (click)="clearFilters(); searchInput.focus()">
-              Clear filters
-            </button>
-          }
-        </div>
+        <app-product-filters
+          [categories]="shownCategories() ?? []"
+          [filter]="filter()"
+          (filterChange)="changeFilter($event)"
+        />
         @if (page.page.totalElements === 0) {
-          @if (!products.error() && (query().search || query().category)) {
+          @if (!products.error() && (filter().search || filter().category)) {
             <p class="no-match" role="status">No products match these filters.</p>
           }
         } @else if (!products.error()) {
-          <div class="scroll" tabindex="0" role="region" aria-label="Products">
-            <table
-              mat-table
-              matSort
-              matSortDisableClear
-              [matSortActive]="query().sort"
-              [matSortDirection]="query().direction"
-              (matSortChange)="changeSort($event)"
-              [dataSource]="page.content"
-              [attr.aria-busy]="products.isLoading()"
-            >
-              <ng-container matColumnDef="sku" sticky>
-                <th mat-header-cell mat-sort-header *matHeaderCellDef>SKU</th>
-                <td mat-cell class="sku" *matCellDef="let product">
-                  <span>{{ product.sku }}</span>
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="name">
-                <th mat-header-cell mat-sort-header *matHeaderCellDef>Name</th>
-                <td mat-cell class="text name" *matCellDef="let product">{{ product.name }}</td>
-              </ng-container>
-              <ng-container matColumnDef="category">
-                <th mat-header-cell mat-sort-header *matHeaderCellDef>Category</th>
-                <td mat-cell class="text" *matCellDef="let product">{{ product.category }}</td>
-              </ng-container>
-              <ng-container matColumnDef="purchaseDate">
-                <th mat-header-cell mat-sort-header *matHeaderCellDef>Purchase date</th>
-                <td mat-cell *matCellDef="let product">
-                  {{ product.purchaseDate | date: 'd MMM y' }}
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="unitPrice">
-                <th
-                  mat-header-cell
-                  mat-sort-header
-                  arrowPosition="before"
-                  class="number"
-                  *matHeaderCellDef
-                >
-                  Unit&nbsp;price (USD)
-                </th>
-                <td mat-cell class="number" *matCellDef="let product">
-                  {{ product.unitPrice | currency: 'USD' }}
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="quantity">
-                <th
-                  mat-header-cell
-                  mat-sort-header
-                  arrowPosition="before"
-                  class="number"
-                  *matHeaderCellDef
-                >
-                  Quantity
-                </th>
-                <td mat-cell class="number" *matCellDef="let product">
-                  {{ product.quantity | number }}
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="stockAgeDays">
-                <th
-                  mat-header-cell
-                  mat-sort-header
-                  arrowPosition="before"
-                  class="number"
-                  *matHeaderCellDef
-                >
-                  Stock&nbsp;age (days)
-                </th>
-                <td mat-cell class="number" *matCellDef="let product">
-                  {{ product.stockAgeDays | number }}
-                </td>
-              </ng-container>
-
-              <tr mat-header-row *matHeaderRowDef="columns"></tr>
-              <tr mat-row *matRowDef="let row; columns: columns"></tr>
-            </table>
-          </div>
-          <mat-paginator
-            aria-label="Product pages"
-            [length]="page.page.totalElements"
-            [pageIndex]="query().page"
-            [pageSize]="query().size"
-            [pageSizeOptions]="[10, 25, 50]"
-            (page)="changePage($event)"
+          <app-product-table
+            [page]="page"
+            [query]="query()"
+            [loading]="products.isLoading()"
+            (queryChange)="query.set($event)"
           />
         }
       </section>
@@ -202,8 +96,4 @@
   }
 </main>
 
-@if (dragging()) {
-  <div class="drop" (dragleave)="dragging.set(false)">
-    <p>Drop the Excel file to import it</p>
-  </div>
-}
+<app-file-drop [disabled]="importing()" (dropped)="importFile($event)" />

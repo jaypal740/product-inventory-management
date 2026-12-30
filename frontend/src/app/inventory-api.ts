@@ -10,6 +10,10 @@ export interface ProductQuery {
   size: number;
   sort: ProductSortField;
   direction: 'asc' | 'desc';
+}
+
+/** An empty search or category matches everything. */
+export interface ProductFilter {
   search: string;
   category: string;
 }
@@ -63,14 +67,10 @@ export interface ImportResult {
 export class InventoryApi {
   private readonly http = inject(HttpClient);
 
-  products({
-    page,
-    size,
-    sort,
-    direction,
-    search,
-    category,
-  }: ProductQuery): Observable<ProductPage> {
+  products(
+    { page, size, sort, direction }: ProductQuery,
+    { search, category }: ProductFilter,
+  ): Observable<ProductPage> {
     return this.http.get<ProductPage>('/api/products', {
       params: { page, size, sort: `${sort},${direction}`, search, category },
     });

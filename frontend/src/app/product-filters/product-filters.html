@@ -1,0 +1,27 @@
+<mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+  <input
+    #searchInput
+    matInput
+    type="search"
+    maxlength="255"
+    placeholder="Search SKU or name"
+    aria-label="Search SKU or name"
+    [value]="text()"
+    (input)="text.set(searchInput.value)"
+  />
+</mat-form-field>
+<mat-form-field appearance="outline" subscriptSizing="dynamic" class="category">
+  <mat-select
+    aria-label="Category"
+    [value]="filter().category"
+    (selectionChange)="apply($event.value)"
+  >
+    <mat-option value="">All categories</mat-option>
+    @for (category of categories(); track category) {
+      <mat-option [value]="category">{{ category }}</mat-option>
+    }
+  </mat-select>
+</mat-form-field>
+@if (text() || filter().category) {
+  <button matButton type="button" (click)="clear(); searchInput.focus()">Clear filters</button>
+}

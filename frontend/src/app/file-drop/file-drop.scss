@@ -1,0 +1,17 @@
+// Covers the page, so only leaving the window ends the drag and not moving between elements.
+div {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--mat-sys-primary);
+  background: rgb(255 255 255 / 90%);
+}
+
+p {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  pointer-events: none;
+}

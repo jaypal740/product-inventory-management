@@ -308,12 +308,12 @@ describe('Dashboard', () => {
   it('imports a dropped workbook', async () => {
     await load();
     drag('dragenter', []);
-    expect(root.querySelector('.drop')).not.toBeNull();
+    expect(root.querySelector('app-file-drop div')).not.toBeNull();
     expect(drag('dragover', []).defaultPrevented).toBe(true);
 
     expect(drag('drop', [workbook]).defaultPrevented).toBe(true);
 
-    expect(root.querySelector('.drop')).toBeNull();
+    expect(root.querySelector('app-file-drop div')).toBeNull();
     const upload = http.expectOne('/api/imports');
     // A second file dropped during the import is ignored.
     drag('drop', [workbook]);
@@ -351,7 +351,7 @@ describe('Dashboard', () => {
     await load();
     expect(drag('dragover', [], ['text/plain']).defaultPrevented).toBe(false);
     drag('dragenter', [], ['text/plain']);
-    expect(root.querySelector('.drop')).toBeNull();
+    expect(root.querySelector('app-file-drop div')).toBeNull();
   });
 
   it('says when there are no products', async () => {

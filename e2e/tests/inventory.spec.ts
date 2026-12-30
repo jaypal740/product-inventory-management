@@ -159,7 +159,7 @@ test('imports a dropped file', async ({ page }) => {
   await page.dispatchEvent('main', 'dragenter', { dataTransfer: files });
   const target = page.getByText('Drop the Excel file to import it');
   await expect(target).toBeVisible();
-  await page.dispatchEvent('.drop', 'drop', { dataTransfer: files });
+  await page.dispatchEvent('app-file-drop div', 'drop', { dataTransfer: files });
 
   await expect(target).toHaveCount(0);
   await expect(dialog(page)).toContainText('All 36 rows are already in the inventory');
