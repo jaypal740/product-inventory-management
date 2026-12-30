@@ -1,0 +1,44 @@
+name: product-inventory
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-inventory}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, because the temporary server used during first-time setup only listens on a socket.
+      test: pg_isready -h 127.0.0.1 -U inventory -d inventory
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD:-inventory}
+      APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: curl -fsS http://localhost:8080/actuator/health
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:
