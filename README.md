@@ -12,10 +12,10 @@ Only Docker is needed.
 docker compose up --build
 ```
 
-Open http://localhost:8080 and import a file from `samples/`:
+Open http://localhost:8080 and import these files from `frontend/public/samples/`, in this order:
 
-- `inventory-valid.xlsx`: 36 rows, all accepted, some with formulas
-- `inventory-with-errors.xlsx`: 16 rows, one for each kind of problem the import reports
+1. `inventory-valid.xlsx` (also behind **Download sample** on the page): 36 rows, all accepted, some with formulas
+2. `inventory-with-errors.xlsx`: 6 rows are imported, 9 are rejected for different reasons, and 1 is already in the inventory
 
 Optional settings, as environment variables or in a `.env` file:
 
@@ -29,25 +29,26 @@ Optional settings, as environment variables or in a `.env` file:
 
 ## Import rules
 
-The whole file is rejected if it is not `.xlsx` or `.xls`, is larger than 10 MB, is password-protected, has no data rows, or lacks one of the six columns. Only the first sheet is read. Columns can be in any order.
+The whole file is rejected if it is not an Excel workbook (judged by content, not file name), is larger than 10 MB, has more than 50,000 rows, is password-protected, has no data rows, or lacks one of the six columns. Only the first sheet is read. Columns can be in any order.
 
 Otherwise valid rows are saved, and each rejected row is listed with its Excel row number, column and reason.
 
 | Column | Accepted |
 |---|---|
 | Product SKU, Product Name, Category | Any text. Required. |
-| Purchase Date | `yyyy-MM-dd`, `dd/MM/yyyy`, `dd-MM-yyyy`, `dd-MMM-yyyy`, or an Excel date. Not in the future. |
+| Purchase Date | `yyyy-MM-dd`, `dd/MM/yyyy`, `dd-MM-yyyy`, `dd-MMM-yyyy`, or an Excel date. From 1900 up to today. |
 | Unit Price | Zero or more, rounded to 2 decimals. Text such as `$1,200.50` also works. |
 | Quantity | Whole number, zero or more |
 
-**Duplicates.** SKU + Purchase Date is unique. Within a file the first valid row is kept. A row that was imported before is rejected and the stored one stays unchanged. The database enforces this too, so simultaneous uploads cannot store a pair twice.
+**Duplicates.** SKU + Purchase Date is unique. If a file repeats a pair, the first valid row is kept and the others are rejected. A row that an earlier import stored is skipped, reported separately, and the stored values stay unchanged. The database enforces the rule too, so simultaneous uploads cannot store a pair twice.
 
-**Formulas** are evaluated on import and work in any column. The row is rejected if the result is an Excel error such as `#DIV/0!`, or if the formula refers to itself, links to another workbook, or uses a function POI does not support.
+**Formulas** are evaluated on import and work in the data rows of any column. The row is rejected if the result is an Excel error such as `#DIV/0!`, or if the formula refers to itself, links to another workbook, or uses a function POI does not support. Rows whose formulas all return an empty text are skipped. Workbooks that use the 1904 date system can be imported, but not their formulas, because POI would get the dates wrong.
 
 ## Assumptions
 
 - **Total products** counts distinct SKUs. The number of stock entries is shown beneath it, because one SKU can have several purchase dates.
 - **Average stock age** is a plain average over entries, not weighted by quantity.
+- **SKUs are case-sensitive:** `ab-1` and `AB-1` are different products. Extra and non-breaking spaces are ignored.
 - **Slash dates are day first:** `03/04/2026` is 3 April.
 - **All prices are in one currency**, shown as USD, because the file has no currency column. A currency symbol in the file is ignored.
 
@@ -59,7 +60,7 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 | `GET /api/products?page=0&size=10&sort=unitPrice,desc` | One page of entries |
 | `GET /api/products/summary` | The three totals |
 
-Errors are returned as `application/problem+json`.
+Rejected requests return `application/problem+json` with the reason in `detail`.
 
 ## Tests
 
@@ -71,9 +72,19 @@ docker run --rm -v "$PWD/backend:/app" -w /app \
   --add-host=host.docker.internal:host-gateway \
   -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
   maven:3.10-amazoncorretto-27 mvn test
-
-docker run --rm -v "$PWD/frontend:/app" -w /app node:24-slim \
-  sh -c "npm ci && npx ng test --watch=false"
 ```
 
-With JDK 27, Maven and Node 24 installed, `mvn test` and `npm test` do the same.
+The frontend tests run on a copy, so your own `node_modules` stays as it is.
+
+```sh
+docker run --rm -v "$PWD/frontend:/src:ro" node:24-slim sh -c \
+  "mkdir /app && cd /src && tar --exclude=node_modules -cf - . | tar -xf - -C /app && cd /app && npm ci && npx ng test --watch=false"
+```
+
+The browser tests need Node on your machine and an empty database, so they use a separate copy of the application on port 8090.
+
+```sh
+APP_PORT=8090 docker compose -p inventory-e2e up --build -d
+cd e2e && npm ci && npx playwright install chromium && npm test
+docker compose -p inventory-e2e down -v
+```
