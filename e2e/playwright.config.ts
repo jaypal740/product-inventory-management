@@ -8,6 +8,8 @@ export default defineConfig({
     baseURL: process.env.BASE_URL ?? 'http://localhost:8090',
     // West of UTC, a purchase date parsed as midnight UTC would show as the day before.
     timezoneId: 'America/Los_Angeles',
+    // Contrast is measured too low while a dialog is still fading in.
+    contextOptions: { reducedMotion: 'reduce' },
     trace: 'retain-on-failure',
   },
 });

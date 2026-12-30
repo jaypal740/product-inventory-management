@@ -19,13 +19,13 @@ h1 {
   font-weight: 600;
 }
 
-header a {
-  padding: 0.25rem 0;
-  color: var(--mat-sys-primary);
-}
-
 header button {
   flex-shrink: 0;
+}
+
+.demo {
+  margin: 0 0 1rem;
+  color: var(--text-muted);
 }
 
 .failure {
@@ -192,7 +192,7 @@ mat-paginator {
     flex-basis: 100%;
   }
 
-  header a {
+  header .samples {
     margin-right: auto;
   }
 }

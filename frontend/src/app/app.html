@@ -1,6 +1,13 @@
 <header>
   <h1>Product inventory</h1>
-  <a href="samples/inventory-valid.xlsx" download>Download sample</a>
+  <button class="samples" matButton type="button" [matMenuTriggerFor]="samples">
+    Sample files
+  </button>
+  <mat-menu #samples="matMenu">
+    <a mat-menu-item href="samples/inventory-valid.xlsx" download>Valid rows</a>
+    <a mat-menu-item href="samples/inventory-with-errors.xlsx" download>Rows with errors</a>
+    <a mat-menu-item href="samples/inventory-template.xlsx" download>Blank template</a>
+  </mat-menu>
   <button
     #importButton
     matButton="filled"
@@ -15,6 +22,12 @@
 </header>
 
 <main>
+  @if (sharedDemo) {
+    <p class="demo">
+      This demo is shared. Everyone who visits sees what you import, so use sample data only.
+    </p>
+  }
+
   <app-summary-card [summary]="shownSummary()" />
 
   @if (loadFailure(); as failure) {
@@ -27,8 +40,17 @@
   }
 
   <p class="loading" role="status">
-    {{ importing() ? 'Importing…' : products.isLoading() ? 'Loading…' : '' }}
+    {{ importing() ? 'Importing…' : products.isLoading() && shownPage() ? 'Loading…' : '' }}
   </p>
+
+  @if (products.isLoading() && !shownPage()) {
+    <div class="empty" role="status">
+      <p class="lead">Loading products…</p>
+      @if (loadingSlowly()) {
+        <p class="hint">The server may be starting up, which can take a minute.</p>
+      }
+    </div>
+  }
 
   @if (!products.error() && shownPage(); as page) {
     @if (page.page.totalElements === 0) {
@@ -89,7 +111,7 @@
                 class="number"
                 *matHeaderCellDef
               >
-                Unit price
+                Unit&nbsp;price (USD)
               </th>
               <td mat-cell class="number" *matCellDef="let product">
                 {{ product.unitPrice | currency: 'USD' }}

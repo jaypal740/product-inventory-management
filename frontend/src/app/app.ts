@@ -1,13 +1,14 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, Resource, Signal, computed, inject, linkedSignal, signal } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
-import { finalize } from 'rxjs';
+import { finalize, map, timer } from 'rxjs';
 import { ImportReport, ImportReportData, describeOutcome } from './import-report/import-report';
 import {
   InventoryApi,
@@ -18,6 +19,9 @@ import {
 } from './inventory-api';
 import { paginatorLabels } from './paginator-labels';
 import { SummaryCard } from './summary-card/summary-card';
+
+// Set by the build. Only the hosted demo is shared by strangers.
+declare const SHARED_DEMO: boolean;
 
 // A resource has no value while it loads new params; keep showing the previous one.
 function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> {
@@ -34,6 +38,7 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
     DatePipe,
     DecimalPipe,
     MatButton,
+    MatMenuModule,
     MatPaginator,
     MatSort,
     MatSortHeader,
@@ -89,6 +94,10 @@ export class App {
     return summaryError ? `Could not load the summary. ${describeFailure(summaryError)}` : null;
   });
 
+  protected readonly sharedDemo = SHARED_DEMO;
+  protected readonly loadingSlowly = toSignal(timer(5000).pipe(map(() => true)), {
+    initialValue: false,
+  });
   protected readonly importing = signal(false);
 
   protected changeSort({ active, direction }: Sort): void {

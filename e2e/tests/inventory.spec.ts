@@ -18,8 +18,8 @@ async function importFile(
   await (await chooser).setFiles(file);
 }
 
-async function expectAccessible(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
+async function expectAccessible(page: Page, ignoredRules: string[] = []) {
+  const { violations } = await new AxeBuilder({ page }).disableRules(ignoredRules).analyze();
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target)}`)).toEqual([]);
 }
 
@@ -35,7 +35,10 @@ test('starts empty and explains what to import', async ({ page }) => {
 
 test('offers a sample that can be imported as it is', async ({ page }) => {
   const downloading = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download sample' }).first().click();
+  await page.getByRole('button', { name: 'Sample files' }).click();
+  // Material opens menus at the end of the body, outside the page's landmarks.
+  await expectAccessible(page, ['region']);
+  await page.getByRole('menuitem', { name: 'Valid rows' }).click();
   const download = await downloading;
 
   await importFile(page, await download.path());
@@ -92,10 +95,20 @@ test('lists each rejected row and returns to an unmoved page', async ({ page }) 
 });
 
 test('explains why a file cannot be read', async ({ page }) => {
-  await importFile(page, { name: 'notes.xlsx', mimeType: '', buffer: Buffer.from('plain text') });
+  await importFile(page, {
+    name: 'notes.xlsx',
+    mimeType: '',
+    buffer: Buffer.from('plain text'),
+  });
 
   await expect(dialog(page)).toContainText('notes.xlsx');
   await expect(dialog(page)).toContainText('not a readable Excel workbook');
+});
+
+test('offers a template that has the right columns', async ({ page }) => {
+  await importFile(page, sample('inventory-template.xlsx'));
+
+  await expect(dialog(page)).toContainText('headers but no data rows');
 });
 
 test('sorts and pages through all products', async ({ page }) => {

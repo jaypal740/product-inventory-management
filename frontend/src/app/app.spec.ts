@@ -214,7 +214,7 @@ describe('Dashboard', () => {
 
     expect(open).toHaveBeenCalled();
     // The empty state disappears after an import, so the dialog must return focus to the header.
-    expect(document.activeElement).toBe(root.querySelector('header button'));
+    expect(document.activeElement).toBe(button('Import data'));
   });
 
   it('labels the paginator in rows and groups large counts', async () => {
@@ -253,11 +253,16 @@ describe('Dashboard', () => {
     await load();
   });
 
-  it('offers a sample workbook to download', async () => {
+  it('offers sample workbooks to download', async () => {
     await load();
-    const link = root.querySelector<HTMLAnchorElement>('header a[download]');
-    expect(link?.textContent?.trim()).toBe('Download sample');
-    expect(link?.getAttribute('href')).toBe('samples/inventory-valid.xlsx');
+    await click(button('Sample files'));
+
+    const links = Array.from(document.querySelectorAll('a[mat-menu-item]'));
+    expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
+      ['Valid rows', 'samples/inventory-valid.xlsx'],
+      ['Rows with errors', 'samples/inventory-with-errors.xlsx'],
+      ['Blank template', 'samples/inventory-template.xlsx'],
+    ]);
   });
 
   it('opens the file picker from the Import data button', async () => {
@@ -414,4 +419,24 @@ describe('Dashboard', () => {
       expect(text('tbody')).toContain('WID-1');
     });
   }
+});
+
+describe('Dashboard while the server starts', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('explains the wait only when it is long', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(App);
+    const root = fixture.nativeElement as HTMLElement;
+    TestBed.tick();
+    expect(root.textContent).toContain('Loading products…');
+    expect(root.textContent).not.toContain('The server may be starting up');
+
+    vi.advanceTimersByTime(5000);
+    TestBed.tick();
+    expect(root.textContent).toContain('The server may be starting up');
+  });
 });
