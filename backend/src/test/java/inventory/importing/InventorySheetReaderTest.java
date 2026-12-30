@@ -119,6 +119,11 @@ class InventorySheetReaderTest {
         assertThat(errorFor("SKU", "2026-01-31", price, 1)).isEqualTo(new RowError(2, "Unit Price", message));
     }
 
+    @Test
+    void reportsANegativePriceAsItWasTyped() {
+        assertThat(errorFor("SKU", "2026-01-31", -1, 1).message()).isEqualTo("must be zero or more, found -1");
+    }
+
     @ParameterizedTest
     @CsvSource({
             "2.5, 'must be a whole number, found 2.5'",
@@ -273,7 +278,18 @@ class InventorySheetReaderTest {
         }
 
         assertRejected(new ByteArrayResource(oversized.toByteArray()),
-                "The workbook is too large. Import at most 50,000 rows at a time");
+                "The workbook holds more than 50 MB of content. Remove pictures or import fewer rows");
+    }
+
+    @Test
+    void appliesASmallerRowLimit() {
+        var limited = new InventorySheetReader(Clock.systemUTC(), 1);
+        Object[] first = row("A-1", "Mouse", "Input", "2026-01-31", 1, 1);
+        Object[] second = row("A-2", "Mouse", "Input", "2026-01-31", 1, 1);
+
+        assertThat(limited.read(withRows(first)).entries()).hasSize(1);
+        assertThatThrownBy(() -> limited.read(withRows(first, second)))
+                .hasMessage("The workbook is too large. Import at most 1 rows at a time");
     }
 
     @Test

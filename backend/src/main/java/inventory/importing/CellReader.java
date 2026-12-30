@@ -115,7 +115,8 @@ class CellReader {
 
     private static void requireBetweenZeroAnd(BigDecimal max, BigDecimal value) throws InvalidCellException {
         if (value.signum() < 0) {
-            throw new InvalidCellException("must be zero or more, found %s".formatted(value.toPlainString()));
+            throw new InvalidCellException("must be zero or more, found %s"
+                    .formatted(value.stripTrailingZeros().toPlainString()));
         }
         if (value.compareTo(max) > 0) {
             throw new InvalidCellException("must not exceed %s".formatted(max.toPlainString()));

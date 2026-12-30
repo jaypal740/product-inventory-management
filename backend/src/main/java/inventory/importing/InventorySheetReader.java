@@ -26,7 +26,8 @@ import org.springframework.stereotype.Component;
 @Component
 class InventorySheetReader {
 
-    private static final long MAX_UNZIPPED_BYTES_PER_ROW = 1024;
+    private static final long UNZIPPED_BYTES_PER_ROW = 1_000;
+    private static final long MIN_UNZIPPED_LIMIT = 10_000_000;
     private static final String UNREADABLE = "The file is not a readable Excel workbook (.xlsx or .xls)";
 
     private final Clock clock;
@@ -52,25 +53,23 @@ class InventorySheetReader {
 
     /** An .xlsx is a zip file, so a small upload can expand to far more than fits in memory. */
     private void requireModestSize(InputStreamSource file) {
+        long limit = Math.max(MIN_UNZIPPED_LIMIT, maxRows * UNZIPPED_BYTES_PER_ROW);
         long unzipped = 0;
         try (var zip = new ZipInputStream(file.getInputStream())) {
             while (zip.getNextEntry() != null) {
                 var buffer = new byte[8192];
                 for (int read = zip.read(buffer); read != -1; read = zip.read(buffer)) {
                     unzipped += read;
-                    if (unzipped > maxRows * MAX_UNZIPPED_BYTES_PER_ROW) {
-                        throw tooLarge();
+                    if (unzipped > limit) {
+                        throw new InvalidFileException(
+                                "The workbook holds more than %d MB of content. Remove pictures or import fewer rows"
+                                        .formatted(limit / 1_000_000));
                     }
                 }
             }
         } catch (IOException e) {
             throw new InvalidFileException(UNREADABLE, e);
         }
-    }
-
-    private InvalidFileException tooLarge() {
-        return new InvalidFileException(
-                "The workbook is too large. Import at most %,d rows at a time".formatted(maxRows));
     }
 
     private static Workbook open(InputStream file) {
@@ -102,7 +101,8 @@ class InventorySheetReader {
                 continue;
             }
             if (++totalRows > maxRows) {
-                throw tooLarge();
+                throw new InvalidFileException(
+                        "The workbook is too large. Import at most %,d rows at a time".formatted(maxRows));
             }
             var parser = new RowParser(row, positions, cells);
             ProductEntry entry = parser.parse(today);
