@@ -32,12 +32,15 @@ services:
       # Sets "today" for stock age and for TODAY() in formulas.
       - key: TZ
         value: UTC
+      # The free plan has 512 MB of memory. A 50,000-row file needs more.
+      - key: IMPORT_MAX_ROWS
+        value: 10000
 
   - type: web
     runtime: static
     name: stock-import
     rootDir: frontend
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && npm run build -- --define SHARED_DEMO=true
     staticPublishPath: dist/frontend/browser
     envVars:
       - key: NODE_VERSION
