@@ -22,6 +22,7 @@ services:
     environment:
       DB_HOST: db
       DB_PASSWORD: ${DB_PASSWORD:-inventory}
+      IMPORT_MAX_ROWS: ${IMPORT_MAX_ROWS:-50000}
       # Sets "today" for the application and for TODAY() in formulas.
       TZ: ${APP_TIMEZONE:-UTC}
     depends_on:

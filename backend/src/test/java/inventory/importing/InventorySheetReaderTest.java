@@ -33,7 +33,7 @@ import org.springframework.core.io.InputStreamSource;
 class InventorySheetReaderTest {
 
     private final InventorySheetReader reader =
-            new InventorySheetReader(Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC));
+            new InventorySheetReader(Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC), 50_000);
 
     @Test
     void readsAValidRow() {
@@ -126,6 +126,17 @@ class InventorySheetReaderTest {
             "3000000000, must not exceed 2147483647"})
     void rejectsBadQuantities(double quantity, String message) {
         assertThat(errorFor("SKU", "2026-01-31", 1, quantity)).isEqualTo(new RowError(2, "Quantity", message));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {"$10|'$10' is not a number", "-2|must be zero or more, found -2"})
+    void rejectsBadQuantitiesStoredAsText(String quantity, String message) {
+        assertThat(errorFor("SKU", "2026-01-31", 1, quantity)).isEqualTo(new RowError(2, "Quantity", message));
+    }
+
+    @Test
+    void readsQuantitiesStoredAsText() {
+        assertThat(readSingle("SKU", "2026-01-31", 1, "1,200").quantity()).isEqualTo(1200);
     }
 
     @Test

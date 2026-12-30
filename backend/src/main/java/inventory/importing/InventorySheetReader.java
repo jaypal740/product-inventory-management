@@ -19,21 +19,22 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Component;
 
 @Component
 class InventorySheetReader {
 
-    private static final int MAX_ROWS = 50_000;
-    private static final long MAX_UNZIPPED_BYTES = 50L * 1024 * 1024;
+    private static final long MAX_UNZIPPED_BYTES_PER_ROW = 1024;
     private static final String UNREADABLE = "The file is not a readable Excel workbook (.xlsx or .xls)";
-    private static final String TOO_LARGE = "The workbook is too large. Import at most 50,000 rows at a time";
 
     private final Clock clock;
+    private final int maxRows;
 
-    InventorySheetReader(Clock clock) {
+    InventorySheetReader(Clock clock, @Value("${inventory.import.max-rows}") int maxRows) {
         this.clock = clock;
+        this.maxRows = maxRows;
     }
 
     /** Synchronized because an open workbook takes hundreds of megabytes, so several at once could exhaust the heap. */
@@ -50,21 +51,26 @@ class InventorySheetReader {
     }
 
     /** An .xlsx is a zip file, so a small upload can expand to far more than fits in memory. */
-    private static void requireModestSize(InputStreamSource file) {
+    private void requireModestSize(InputStreamSource file) {
         long unzipped = 0;
         try (var zip = new ZipInputStream(file.getInputStream())) {
             while (zip.getNextEntry() != null) {
                 var buffer = new byte[8192];
                 for (int read = zip.read(buffer); read != -1; read = zip.read(buffer)) {
                     unzipped += read;
-                    if (unzipped > MAX_UNZIPPED_BYTES) {
-                        throw new InvalidFileException(TOO_LARGE);
+                    if (unzipped > maxRows * MAX_UNZIPPED_BYTES_PER_ROW) {
+                        throw tooLarge();
                     }
                 }
             }
         } catch (IOException e) {
             throw new InvalidFileException(UNREADABLE, e);
         }
+    }
+
+    private InvalidFileException tooLarge() {
+        return new InvalidFileException(
+                "The workbook is too large. Import at most %,d rows at a time".formatted(maxRows));
     }
 
     private static Workbook open(InputStream file) {
@@ -95,8 +101,8 @@ class InventorySheetReader {
             if (positions.values().stream().allMatch(position -> cells.isBlank(row.getCell(position)))) {
                 continue;
             }
-            if (++totalRows > MAX_ROWS) {
-                throw new InvalidFileException(TOO_LARGE);
+            if (++totalRows > maxRows) {
+                throw tooLarge();
             }
             var parser = new RowParser(row, positions, cells);
             ProductEntry entry = parser.parse(today);

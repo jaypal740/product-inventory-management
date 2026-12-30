@@ -30,7 +30,8 @@ class CellReader {
     private static final LocalDate EARLIEST_DATE = LocalDate.of(1900, 1, 1);
     private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
     private static final Pattern CONTROL_CHARACTER = Pattern.compile("\\p{Cntrl}");
-    private static final Pattern AMOUNT = Pattern.compile("-?\\p{Sc}?\\s*(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)");
+    private static final Pattern NUMBER = Pattern.compile("(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)");
+    private static final Pattern AMOUNT = Pattern.compile("-?\\p{Sc}?\\s*" + NUMBER);
 
     private static final DateTimeFormatter DATE = new DateTimeFormatterBuilder()
             .parseCaseInsensitive()
@@ -70,14 +71,14 @@ class CellReader {
     }
 
     BigDecimal price(Cell cell) throws InvalidCellException {
-        BigDecimal price = number(cell);
+        BigDecimal price = number(cell, AMOUNT);
         requireBetweenZeroAnd(MAX_PRICE, price);
         return price.setScale(2, RoundingMode.HALF_UP);
     }
 
     int quantity(Cell cell) throws InvalidCellException {
         // Formula results carry floating point noise such as 2.9999999999999996.
-        BigDecimal quantity = number(cell).setScale(9, RoundingMode.HALF_UP).stripTrailingZeros();
+        BigDecimal quantity = number(cell, NUMBER).setScale(9, RoundingMode.HALF_UP).stripTrailingZeros();
         if (quantity.scale() > 0) {
             throw new InvalidCellException("must be a whole number, found %s".formatted(quantity.toPlainString()));
         }
@@ -142,17 +143,17 @@ class CellReader {
         }
     }
 
-    private BigDecimal number(Cell cell) throws InvalidCellException {
+    private BigDecimal number(Cell cell, Pattern format) throws InvalidCellException {
         CellValue value = required(cell);
         if (value.getCellType() == CellType.NUMERIC) {
             return BigDecimal.valueOf(value.getNumberValue());
         }
         String text = asText(cell, value);
-        var amount = AMOUNT.matcher(text);
-        if (!amount.matches()) {
+        var match = format.matcher(text);
+        if (!match.matches()) {
             throw new InvalidCellException("'%s' is not a number".formatted(text));
         }
-        BigDecimal number = new BigDecimal(amount.group(1).replace(",", ""));
+        BigDecimal number = new BigDecimal(match.group(1).replace(",", ""));
         return text.startsWith("-") ? number.abs().negate() : number;
     }
 
