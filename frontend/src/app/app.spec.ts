@@ -5,6 +5,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { App } from './app';
 import { ImportResult, InventorySummary, Product, ProductPage } from './inventory-api';
 import { settle } from './testing';
@@ -294,6 +295,63 @@ describe('Dashboard', () => {
     await settle();
 
     expect(root.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('wid');
+  });
+
+  function drag(name: string, files: File[], types = ['Files']): Event {
+    const event = new Event(name, { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: { types, files, dropEffect: '' } });
+    window.dispatchEvent(event);
+    TestBed.tick();
+    return event;
+  }
+
+  it('imports a dropped workbook', async () => {
+    await load();
+    drag('dragenter', []);
+    expect(root.querySelector('.drop')).not.toBeNull();
+    expect(drag('dragover', []).defaultPrevented).toBe(true);
+
+    expect(drag('drop', [workbook]).defaultPrevented).toBe(true);
+
+    expect(root.querySelector('.drop')).toBeNull();
+    const upload = http.expectOne('/api/imports');
+    // A second file dropped during the import is ignored.
+    drag('drop', [workbook]);
+    upload.flush({ totalRows: 1, imported: 1, rejected: 0, alreadyImported: [], errors: [] });
+    await settle();
+    await load();
+  });
+
+  it('closes the samples menu when a workbook is dropped', async () => {
+    await load();
+    await click(button('Sample files'));
+    expect(button('Sample files').getAttribute('aria-expanded')).toBe('true');
+
+    drag('drop', [workbook]);
+    await settle();
+
+    expect(button('Sample files').getAttribute('aria-expanded')).not.toBe('true');
+    http.expectOne('/api/imports');
+  });
+
+  it('refuses several files and other file types', async () => {
+    await load();
+    const message = () => document.querySelector('mat-snack-bar-container')?.textContent;
+
+    drag('drop', [workbook, workbook]);
+    await settle();
+    expect(message()).toContain('Drop one file at a time.');
+
+    TestBed.inject(MatSnackBar).dismiss();
+    drag('drop', [new File(['x'], 'photo.png')]);
+    await vi.waitFor(() => expect(message()).toContain('photo.png is not an .xlsx or .xls file.'));
+  });
+
+  it('leaves dragged text alone', async () => {
+    await load();
+    expect(drag('dragover', [], ['text/plain']).defaultPrevented).toBe(false);
+    drag('dragenter', [], ['text/plain']);
+    expect(root.querySelector('.drop')).toBeNull();
   });
 
   it('says when there are no products', async () => {

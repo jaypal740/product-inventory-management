@@ -14,7 +14,7 @@ import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormField } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
-import { MatMenuModule } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
 import { MatOption, MatSelect } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -43,6 +43,10 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
   });
 }
 
+function carriesFiles(event: DragEvent): boolean {
+  return event.dataTransfer?.types.includes('Files') ?? false;
+}
+
 @Component({
   selector: 'app-root',
   imports: [
@@ -64,11 +68,17 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
   providers: [{ provide: MatPaginatorIntl, useFactory: paginatorLabels }],
   templateUrl: './app.html',
   styleUrl: './app.scss',
+  host: {
+    '(window:dragenter)': 'startDrag($event)',
+    '(window:dragover)': 'allowDrop($event)',
+    '(window:drop)': 'drop($event)',
+  },
 })
 export class App {
   private readonly api = inject(InventoryApi);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly samplesMenu = viewChild.required(MatMenuTrigger);
 
   protected readonly columns: ProductSortField[] = [
     'sku',
@@ -134,6 +144,7 @@ export class App {
     initialValue: false,
   });
   protected readonly importing = signal(false);
+  protected readonly dragging = signal(false);
 
   constructor() {
     this.typed.pipe(debounceTime(250), takeUntilDestroyed()).subscribe((text) => {
@@ -208,7 +219,48 @@ export class App {
     }
   }
 
+  private canImport(): boolean {
+    return !this.importing() && this.dialog.openDialogs.length === 0;
+  }
+
+  protected startDrag(event: DragEvent): void {
+    if (carriesFiles(event) && this.canImport()) {
+      this.dragging.set(true);
+    }
+  }
+
+  // Without preventDefault here and in drop(), the browser would leave the page to open the file.
+  protected allowDrop(event: DragEvent): void {
+    if (carriesFiles(event)) {
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = this.canImport() ? 'copy' : 'none';
+    }
+  }
+
+  protected drop(event: DragEvent): void {
+    if (!carriesFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    this.dragging.set(false);
+    if (!this.canImport()) {
+      return;
+    }
+    const files = event.dataTransfer!.files;
+    if (files.length !== 1) {
+      this.snackBar.open('Drop one file at a time.', undefined, { duration: 6000 });
+    } else if (!/\.xlsx?$/i.test(files[0].name)) {
+      this.snackBar.open(`${files[0].name} is not an .xlsx or .xls file.`, undefined, {
+        duration: 6000,
+      });
+    } else {
+      this.importFile(files[0]);
+    }
+  }
+
   private importFile(file: File): void {
+    // A file can be dropped while the menu is open, which would then cover the report.
+    this.samplesMenu().closeMenu();
     this.snackBar.dismiss();
     this.importing.set(true);
     this.api

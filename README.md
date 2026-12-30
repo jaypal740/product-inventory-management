@@ -20,7 +20,7 @@ Only Docker is needed.
 docker compose up --build
 ```
 
-Open http://localhost:8080, then use **Import data**. Try these from `frontend/public/samples/`, in this order:
+Open http://localhost:8080, then use **Import data** or drag a file onto the page. Try these from `frontend/public/samples/`, in this order:
 
 1. `inventory-valid.xlsx` (also under **Sample files** on the page, with a blank template): 36 rows, all accepted, some with formulas
 2. `inventory-with-errors.xlsx`: 6 rows are imported, 9 are rejected for different reasons, and 1 is already in the inventory

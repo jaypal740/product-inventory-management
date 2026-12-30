@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const sample = (name: string) =>
@@ -143,6 +144,25 @@ test('searches and filters by category', async ({ page }) => {
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByText('1 – 10 of 42')).toBeVisible();
   await expect(page.getByRole('searchbox')).toBeFocused();
+});
+
+test('imports a dropped file', async ({ page }) => {
+  await expect(firstRow(page)).toBeVisible();
+  const bytes = readFileSync(sample('inventory-valid.xlsx')).toString('base64');
+  const files = await page.evaluateHandle((content) => {
+    const transfer = new DataTransfer();
+    const data = Uint8Array.from(atob(content), (character) => character.charCodeAt(0));
+    transfer.items.add(new File([data], 'stock.xlsx'));
+    return transfer;
+  }, bytes);
+
+  await page.dispatchEvent('main', 'dragenter', { dataTransfer: files });
+  const target = page.getByText('Drop the Excel file to import it');
+  await expect(target).toBeVisible();
+  await page.dispatchEvent('.drop', 'drop', { dataTransfer: files });
+
+  await expect(target).toHaveCount(0);
+  await expect(dialog(page)).toContainText('All 36 rows are already in the inventory');
 });
 
 test('recovers when the server comes back', async ({ page }) => {

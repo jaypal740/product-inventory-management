@@ -59,7 +59,7 @@
           <p class="lead">No products yet. Import an Excel file to get started.</p>
           <p class="hint">
             Its first sheet needs the columns Product SKU, Product Name, Category, Purchase Date,
-            Unit Price and Quantity.
+            Unit Price and Quantity. You can also drop the file anywhere on this page.
           </p>
           <button
             matButton="filled"
@@ -201,3 +201,9 @@
     }
   }
 </main>
+
+@if (dragging()) {
+  <div class="drop" (dragleave)="dragging.set(false)">
+    <p>Drop the Excel file to import it</p>
+  </div>
+}
