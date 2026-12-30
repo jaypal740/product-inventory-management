@@ -1,0 +1,163 @@
+package inventory.importing;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.apache.poi.EncryptedDocumentException;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+class InventorySheetReader {
+
+    private static final long MAX_UNZIPPED_BYTES = 200L * 1024 * 1024;
+
+    static {
+        // A 10 MB upload may otherwise unzip to 4 GB, POI's default limit.
+        ZipSecureFile.setMaxEntrySize(MAX_UNZIPPED_BYTES);
+    }
+
+    private final Clock clock;
+
+    InventorySheetReader(Clock clock) {
+        this.clock = clock;
+    }
+
+    ParsedSheet read(InputStream file) {
+        try (Workbook workbook = open(file)) {
+            return parse(workbook.getSheetAt(0), new CellReader(workbook));
+        } catch (IOException e) {
+            throw new InvalidFileException("The file could not be read", e);
+        }
+    }
+
+    private static Workbook open(InputStream file) {
+        try {
+            return WorkbookFactory.create(file);
+        } catch (EncryptedDocumentException e) {
+            throw new InvalidFileException("The file is password-protected. Remove the password and try again", e);
+        } catch (IOException | RuntimeException e) {
+            // POI reports damaged or foreign files through several unrelated runtime exceptions.
+            throw new InvalidFileException("The file is not a readable Excel workbook (.xlsx or .xls)", e);
+        }
+    }
+
+    private ParsedSheet parse(Sheet sheet, CellReader cells) {
+        LocalDate today = LocalDate.now(clock);
+        Map<Column, Integer> positions = null;
+        int totalRows = 0;
+        List<ProductEntry> entries = new ArrayList<>();
+        List<RowError> errors = new ArrayList<>();
+
+        for (Row row : sheet) {
+            if (positions == null) {
+                if (!isBlank(row, cells)) {
+                    positions = findColumns(row, cells);
+                }
+                continue;
+            }
+            if (positions.values().stream().allMatch(position -> cells.isBlank(row.getCell(position)))) {
+                continue;
+            }
+            totalRows++;
+            var parser = new RowParser(row, positions, cells);
+            ProductEntry entry = parser.parse(today);
+            if (parser.errors.isEmpty()) {
+                entries.add(entry);
+            } else {
+                errors.addAll(parser.errors);
+            }
+        }
+
+        if (positions == null) {
+            throw new InvalidFileException("The first sheet is empty");
+        }
+        if (totalRows == 0) {
+            throw new InvalidFileException("The first sheet has headers but no data rows");
+        }
+        return new ParsedSheet(totalRows, entries, errors);
+    }
+
+    private static boolean isBlank(Row row, CellReader cells) {
+        for (Cell cell : row) {
+            if (!cells.isBlank(cell)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<Column, Integer> findColumns(Row header, CellReader cells) {
+        Map<Column, Integer> positions = new EnumMap<>(Column.class);
+        for (Cell cell : header) {
+            String text = cells.displayed(cell);
+            for (Column column : Column.values()) {
+                if (column.matches(text) && positions.put(column, cell.getColumnIndex()) != null) {
+                    throw new InvalidFileException("Column '%s' appears more than once".formatted(column.header));
+                }
+            }
+        }
+        String missing = Arrays.stream(Column.values())
+                .filter(column -> !positions.containsKey(column))
+                .map(column -> column.header)
+                .collect(Collectors.joining(", "));
+        if (!missing.isEmpty()) {
+            throw new InvalidFileException("Missing columns in row %d: %s".formatted(header.getRowNum() + 1, missing));
+        }
+        return positions;
+    }
+
+    private static class RowParser {
+
+        private final Row row;
+        private final Map<Column, Integer> positions;
+        private final CellReader cells;
+        private final List<RowError> errors = new ArrayList<>();
+
+        RowParser(Row row, Map<Column, Integer> positions, CellReader cells) {
+            this.row = row;
+            this.positions = positions;
+            this.cells = cells;
+        }
+
+        /** Every column is read even after a failure, so the user sees all problems of a row at once. */
+        ProductEntry parse(LocalDate today) {
+            String sku = read(Column.SKU, cell -> cells.text(cell, 64));
+            String name = read(Column.NAME, cell -> cells.text(cell, 255));
+            String category = read(Column.CATEGORY, cell -> cells.text(cell, 100));
+            LocalDate purchaseDate = read(Column.PURCHASE_DATE, cell -> cells.pastDate(cell, today));
+            BigDecimal unitPrice = read(Column.UNIT_PRICE, cells::price);
+            Integer quantity = read(Column.QUANTITY, cells::quantity);
+            return errors.isEmpty()
+                    ? new ProductEntry(row.getRowNum() + 1, sku, name, category, purchaseDate, unitPrice, quantity)
+                    : null;
+        }
+
+        private <T> T read(Column column, CellParser<T> parser) {
+            try {
+                return parser.parse(row.getCell(positions.get(column)));
+            } catch (InvalidCellException e) {
+                errors.add(new RowError(row.getRowNum() + 1, column.header, e.getMessage()));
+                return null;
+            }
+        }
+    }
+
+    private interface CellParser<T> {
+        T parse(Cell cell) throws InvalidCellException;
+    }
+}
