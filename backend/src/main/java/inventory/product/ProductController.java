@@ -17,6 +17,7 @@ import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -42,14 +43,24 @@ class ProductController {
     }
 
     @GetMapping
-    PagedModel<ProductRow> list(Pageable pageable) {
+    PagedModel<ProductRow> list(@RequestParam(defaultValue = "") String search,
+                                @RequestParam(defaultValue = "") String category, Pageable pageable) {
+        // PostgreSQL cannot store this character, and fails when asked to look for it.
+        if (search.contains("\0") || category.contains("\0")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The filter contains an unprintable character");
+        }
         if (pageable.getOffset() > Integer.MAX_VALUE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Page %d is out of range".formatted(pageable.getPageNumber()));
         }
         var page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), toColumnSort(pageable.getSort()));
         var today = LocalDate.now(clock);
-        return new PagedModel<>(products.findAll(page).map(product -> ProductRow.of(product, today)));
+        return new PagedModel<>(products.find(search.strip(), category, page).map(product -> ProductRow.of(product, today)));
+    }
+
+    @GetMapping("/categories")
+    List<String> categories() {
+        return products.categories();
     }
 
     @GetMapping("/summary")
@@ -65,7 +76,8 @@ class ProductController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Cannot sort by '%s'".formatted(order.getProperty()));
             }
-            Sort.Order columnOrder = order.withProperty(column);
+            // Drops options such as "ignorecase", which fail on numbers and dates.
+            var columnOrder = new Sort.Order(order.getDirection(), column);
             // The oldest stock has the earliest purchase date, so age sorts the opposite way.
             orders.add(order.getProperty().equals("stockAgeDays") ? columnOrder.reverse() : columnOrder);
         }

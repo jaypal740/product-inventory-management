@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -166,6 +167,12 @@ class InventoryApiTest {
                 .andExpect(jsonPath("$.content[*].sku", contains(order[2], order[1], order[0])));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"sku", "purchaseDate", "unitPrice", "stockAgeDays"})
+    void ignoresUnsupportedSortOptions(String column) throws Exception {
+        mvc.perform(get("/api/products").param("sort", column + ",desc,ignorecase")).andExpect(status().isOk());
+    }
+
     @Test
     void pagesWithoutRepeatingRowsThatSortEqually() throws Exception {
         upload(withRows(
@@ -179,6 +186,53 @@ class InventoryApiTest {
                 .andExpect(jsonPath("$.page.totalElements").value(3));
         mvc.perform(get("/api/products?sort=name,desc&size=2&page=1"))
                 .andExpect(jsonPath("$.content[*].sku", contains("C")));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "usb|''|A-1 B-1",
+            " hub |''|B-1",
+            "b-1|''|B-1",
+            "%|''|C_1",
+            "_|''|C_1",
+            "''|Cables|A-1 C_1",
+            "usb|Cables|A-1"})
+    void filtersBySearchAndCategory(String search, String category, String skus) throws Exception {
+        importThreeProducts();
+
+        mvc.perform(get("/api/products?sort=sku").param("search", search).param("category", category))
+                .andExpect(jsonPath("$.content[*].sku", contains(skus.split(" "))))
+                .andExpect(jsonPath("$.page.totalElements").value(skus.split(" ").length));
+    }
+
+    @Test
+    void findsNothingForAnUnknownCategory() throws Exception {
+        importThreeProducts();
+
+        mvc.perform(get("/api/products?category=cable"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(0));
+    }
+
+    @Test
+    void listsEachCategoryOnce() throws Exception {
+        importThreeProducts();
+
+        mvc.perform(get("/api/products/categories")).andExpect(jsonPath("$", contains("Adapters", "Cables")));
+    }
+
+    private void importThreeProducts() throws Exception {
+        upload(withRows(
+                row("A-1", "USB cable", "Cables", "2026-06-10", 1, 1),
+                row("B-1", "USB hub", "Adapters", "2026-06-10", 1, 1),
+                row("C_1", "HDMI cable 100% copper", "Cables", "2026-06-10", 1, 1)));
+    }
+
+    @Test
+    void rejectsAFilterThatCannotBeStored() throws Exception {
+        mvc.perform(get("/api/products").param("search", "\0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("The filter contains an unprintable character"));
     }
 
     @ParameterizedTest
