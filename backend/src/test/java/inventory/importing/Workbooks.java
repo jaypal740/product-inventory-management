@@ -1,9 +1,7 @@
 package inventory.importing;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.LocalDate;
 
@@ -13,6 +11,8 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.InputStreamSource;
 
 /** Builds small workbooks. Strings starting with "=" become formulas. */
 final class Workbooks {
@@ -27,14 +27,14 @@ final class Workbooks {
         return values;
     }
 
-    static InputStream withRows(Object[]... rows) {
+    static InputStreamSource withRows(Object[]... rows) {
         Object[][] all = new Object[rows.length + 1][];
         all[0] = HEADERS;
         System.arraycopy(rows, 0, all, 1, rows.length);
         return sheet(new XSSFWorkbook(), all);
     }
 
-    static InputStream sheet(Workbook workbook, Object[]... rows) {
+    static InputStreamSource sheet(Workbook workbook, Object[]... rows) {
         try (workbook; var out = new ByteArrayOutputStream()) {
             CellStyle dateStyle = workbook.createCellStyle();
             dateStyle.setDataFormat(workbook.createDataFormat().getFormat("dd/mm/yyyy"));
@@ -46,7 +46,7 @@ final class Workbooks {
                 }
             }
             workbook.write(out);
-            return new ByteArrayInputStream(out.toByteArray());
+            return new ByteArrayResource(out.toByteArray());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

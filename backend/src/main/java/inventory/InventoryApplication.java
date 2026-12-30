@@ -1,9 +1,7 @@
 package inventory;
 
 import java.time.Clock;
-import java.time.ZoneId;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -16,7 +14,7 @@ public class InventoryApplication {
     }
 
     @Bean
-    Clock clock(@Value("${inventory.timezone}") ZoneId timezone) {
-        return Clock.system(timezone);
+    Clock clock() {
+        return Clock.systemDefaultZone();
     }
 }

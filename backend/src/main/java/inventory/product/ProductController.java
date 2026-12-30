@@ -43,6 +43,10 @@ class ProductController {
 
     @GetMapping
     PagedModel<ProductRow> list(Pageable pageable) {
+        if (pageable.getOffset() > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Page %d is out of range".formatted(pageable.getPageNumber()));
+        }
         var page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), toColumnSort(pageable.getSort()));
         var today = LocalDate.now(clock);
         return new PagedModel<>(products.findAll(page).map(product -> ProductRow.of(product, today)));

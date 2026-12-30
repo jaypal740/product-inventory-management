@@ -11,25 +11,24 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.zip.ZipInputStream;
 
 import org.apache.poi.EncryptedDocumentException;
-import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Component;
 
 @Component
 class InventorySheetReader {
 
-    private static final long MAX_UNZIPPED_BYTES = 200L * 1024 * 1024;
-
-    static {
-        // A 10 MB upload may otherwise unzip to 4 GB, POI's default limit.
-        ZipSecureFile.setMaxEntrySize(MAX_UNZIPPED_BYTES);
-    }
+    private static final int MAX_ROWS = 50_000;
+    private static final long MAX_UNZIPPED_BYTES = 50L * 1024 * 1024;
+    private static final String UNREADABLE = "The file is not a readable Excel workbook (.xlsx or .xls)";
+    private static final String TOO_LARGE = "The workbook is too large. Import at most 50,000 rows at a time";
 
     private final Clock clock;
 
@@ -37,11 +36,34 @@ class InventorySheetReader {
         this.clock = clock;
     }
 
-    ParsedSheet read(InputStream file) {
-        try (Workbook workbook = open(file)) {
+    /** Synchronized because an open workbook takes hundreds of megabytes, so several at once could exhaust the heap. */
+    synchronized ParsedSheet read(InputStreamSource file) {
+        requireModestSize(file);
+        try (InputStream content = file.getInputStream(); Workbook workbook = open(content)) {
+            if (workbook.getNumberOfSheets() == 0) {
+                throw new InvalidFileException("The workbook has no sheets");
+            }
             return parse(workbook.getSheetAt(0), new CellReader(workbook));
         } catch (IOException e) {
             throw new InvalidFileException("The file could not be read", e);
+        }
+    }
+
+    /** An .xlsx is a zip file, so a small upload can expand to far more than fits in memory. */
+    private static void requireModestSize(InputStreamSource file) {
+        long unzipped = 0;
+        try (var zip = new ZipInputStream(file.getInputStream())) {
+            while (zip.getNextEntry() != null) {
+                var buffer = new byte[8192];
+                for (int read = zip.read(buffer); read != -1; read = zip.read(buffer)) {
+                    unzipped += read;
+                    if (unzipped > MAX_UNZIPPED_BYTES) {
+                        throw new InvalidFileException(TOO_LARGE);
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new InvalidFileException(UNREADABLE, e);
         }
     }
 
@@ -52,7 +74,7 @@ class InventorySheetReader {
             throw new InvalidFileException("The file is password-protected. Remove the password and try again", e);
         } catch (IOException | RuntimeException e) {
             // POI reports damaged or foreign files through several unrelated runtime exceptions.
-            throw new InvalidFileException("The file is not a readable Excel workbook (.xlsx or .xls)", e);
+            throw new InvalidFileException(UNREADABLE, e);
         }
     }
 
@@ -73,7 +95,9 @@ class InventorySheetReader {
             if (positions.values().stream().allMatch(position -> cells.isBlank(row.getCell(position)))) {
                 continue;
             }
-            totalRows++;
+            if (++totalRows > MAX_ROWS) {
+                throw new InvalidFileException(TOO_LARGE);
+            }
             var parser = new RowParser(row, positions, cells);
             ProductEntry entry = parser.parse(today);
             if (parser.errors.isEmpty()) {

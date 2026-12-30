@@ -18,10 +18,12 @@ services:
 
   backend:
     build: ./backend
+    restart: on-failure
     environment:
       DB_HOST: db
       DB_PASSWORD: ${DB_PASSWORD:-inventory}
-      APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+      # Sets "today" for the application and for TODAY() in formulas.
+      TZ: ${APP_TIMEZONE:-UTC}
     depends_on:
       db:
         condition: service_healthy

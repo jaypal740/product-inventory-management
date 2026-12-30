@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -26,6 +27,9 @@ class CellReader {
 
     private static final BigDecimal MAX_PRICE = new BigDecimal("9999999999.99");
     private static final BigDecimal MAX_QUANTITY = BigDecimal.valueOf(Integer.MAX_VALUE);
+    private static final LocalDate EARLIEST_DATE = LocalDate.of(1900, 1, 1);
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
+    private static final Pattern CONTROL_CHARACTER = Pattern.compile("\\p{Cntrl}");
     private static final Pattern AMOUNT = Pattern.compile("-?\\p{Sc}?\\s*(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)");
 
     private static final DateTimeFormatter DATE = new DateTimeFormatterBuilder()
@@ -44,7 +48,10 @@ class CellReader {
     }
 
     String text(Cell cell, int maxLength) throws InvalidCellException {
-        String text = asText(cell, required(cell)).strip();
+        String text = asText(cell, required(cell));
+        if (CONTROL_CHARACTER.matcher(text).find()) {
+            throw new InvalidCellException("contains an unprintable character");
+        }
         if (text.length() > maxLength) {
             throw new InvalidCellException("is longer than %d characters".formatted(maxLength));
         }
@@ -53,6 +60,9 @@ class CellReader {
 
     LocalDate pastDate(Cell cell, LocalDate today) throws InvalidCellException {
         LocalDate date = date(cell);
+        if (date.isBefore(EARLIEST_DATE)) {
+            throw new InvalidCellException("%s is before 1900".formatted(date));
+        }
         if (date.isAfter(today)) {
             throw new InvalidCellException("%s is in the future".formatted(date));
         }
@@ -60,9 +70,9 @@ class CellReader {
     }
 
     BigDecimal price(Cell cell) throws InvalidCellException {
-        BigDecimal price = number(cell).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal price = number(cell);
         requireBetweenZeroAnd(MAX_PRICE, price);
-        return price;
+        return price.setScale(2, RoundingMode.HALF_UP);
     }
 
     int quantity(Cell cell) throws InvalidCellException {
@@ -75,10 +85,26 @@ class CellReader {
         return quantity.intValueExact();
     }
 
+    /** Also true for formulas that return an empty text, which templates often have below the last row. */
     boolean isBlank(Cell cell) {
-        return cell == null
-                || cell.getCellType() == CellType.BLANK
-                || cell.getCellType() == CellType.STRING && cell.getStringCellValue().isBlank();
+        if (cell == null || cell.getCellType() == CellType.BLANK) {
+            return true;
+        }
+        try {
+            return isBlank(evaluate(cell));
+        } catch (InvalidCellException e) {
+            // A cell that cannot be read is not blank. Reading its value later reports the reason.
+            return false;
+        }
+    }
+
+    private static boolean isBlank(CellValue value) {
+        return value.getCellType() == CellType.STRING && normaliseSpaces(value.getStringValue()).isEmpty();
+    }
+
+    /** Text pasted from web pages or typed over several lines has spaces that look alike but do not match. */
+    static String normaliseSpaces(String text) {
+        return SPACES.matcher(text).replaceAll(" ").strip();
     }
 
     /** The cell as Excel displays it, without evaluating formulas. */
@@ -98,15 +124,16 @@ class CellReader {
     private LocalDate date(Cell cell) throws InvalidCellException {
         CellValue value = required(cell);
         if (value.getCellType() == CellType.NUMERIC) {
+            double serial = value.getNumberValue();
             var style = cell.getCellStyle();
-            if (!DateUtil.isADateFormat(style.getDataFormat(), style.getDataFormatString())
-                    || !DateUtil.isValidExcelDate(value.getNumberValue())) {
-                throw new InvalidCellException("%s is not a date".formatted(asText(cell, value)));
+            // A formula that points at an empty cell returns 0, which Excel counts as day zero.
+            if (serial < 1 || !DateUtil.isADateFormat(style.getDataFormat(), style.getDataFormatString())) {
+                throw new InvalidCellException("%s is not a date".formatted(plain(serial)));
             }
-            return DateUtil.getLocalDateTime(value.getNumberValue(), date1904).toLocalDate();
+            return DateUtil.getLocalDateTime(serial, date1904).toLocalDate();
         }
 
-        String text = asText(cell, value).strip();
+        String text = asText(cell, value);
         try {
             return LocalDate.parse(text, DATE);
         } catch (DateTimeParseException e) {
@@ -120,7 +147,7 @@ class CellReader {
         if (value.getCellType() == CellType.NUMERIC) {
             return BigDecimal.valueOf(value.getNumberValue());
         }
-        String text = asText(cell, value).strip();
+        String text = asText(cell, value);
         var amount = AMOUNT.matcher(text);
         if (!amount.matches()) {
             throw new InvalidCellException("'%s' is not a number".formatted(text));
@@ -131,13 +158,13 @@ class CellReader {
 
     private String asText(Cell cell, CellValue value) {
         return switch (value.getCellType()) {
-            case STRING -> value.getStringValue();
+            case STRING -> normaliseSpaces(value.getStringValue());
             case BOOLEAN -> value.getBooleanValue() ? "TRUE" : "FALSE";
             case NUMERIC -> {
                 var style = cell.getCellStyle();
-                // Excel shows long unformatted numbers as 1.23457E+12, which would merge different barcodes into one SKU.
-                yield "General".equals(style.getDataFormatString())
-                        ? BigDecimal.valueOf(value.getNumberValue()).stripTrailingZeros().toPlainString()
+                // Long numbers without a number format show as 1.23457E+12, which would merge different barcodes.
+                yield List.of("General", "@").contains(style.getDataFormatString())
+                        ? plain(value.getNumberValue())
                         : formatter.formatRawCellContents(
                                 value.getNumberValue(), style.getDataFormat(), style.getDataFormatString(), date1904);
             }
@@ -145,8 +172,12 @@ class CellReader {
         };
     }
 
+    private static String plain(double number) {
+        return BigDecimal.valueOf(number).stripTrailingZeros().toPlainString();
+    }
+
     private CellValue required(Cell cell) throws InvalidCellException {
-        if (isBlank(cell)) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) {
             throw new InvalidCellException("is empty");
         }
         boolean formula = cell.getCellType() == CellType.FORMULA;
@@ -159,22 +190,38 @@ class CellReader {
             throw new InvalidCellException("%s: %s %s".formatted(
                     cell.getAddress(), formula ? "formula returns" : "cell contains", error.getString()));
         }
-        if (value.getCellType() == CellType.STRING && value.getStringValue().isBlank()) {
-            throw new InvalidCellException("%s: formula returns nothing".formatted(cell.getAddress()));
+        if (isBlank(value)) {
+            throw new InvalidCellException(
+                    formula ? "%s: formula returns nothing".formatted(cell.getAddress()) : "is empty");
+        }
+        if (value.getCellType() == CellType.NUMERIC && !Double.isFinite(value.getNumberValue())) {
+            throw new InvalidCellException("%s: cell cannot be read".formatted(cell.getAddress()));
         }
         return value;
     }
 
     private CellValue evaluate(Cell cell) throws InvalidCellException {
+        boolean formula = cell.getCellType() == CellType.FORMULA;
+        if (formula && date1904) {
+            // POI evaluates date functions with the 1900 system only, so results could be four years off.
+            throw new InvalidCellException(
+                    "%s: formulas cannot be evaluated in a workbook that uses the 1904 date system"
+                            .formatted(cell.getAddress()));
+        }
         try {
             return evaluator.evaluate(cell);
         } catch (NotImplementedException e) {
             throw new InvalidCellException("%s: formula uses a function that is not supported (%s)"
                     .formatted(cell.getAddress(), cell.getCellFormula()), e);
         } catch (RuntimeException e) {
-            // POI has no common type for the rest: links to other workbooks, unparseable formulas, unknown names.
-            throw new InvalidCellException("%s: formula cannot be evaluated (%s)"
-                    .formatted(cell.getAddress(), cell.getCellFormula()), e);
+            // POI has no common type for the rest: links to other workbooks, unknown names, damaged cells.
+            throw new InvalidCellException("%s: %s".formatted(cell.getAddress(),
+                    formula ? "formula cannot be evaluated" : "cell cannot be read"), e);
+        } catch (StackOverflowError e) {
+            // POI follows references recursively. Trying every other cell of such a chain would take minutes,
+            // so this rejects the file and not only the row.
+            throw new InvalidFileException(
+                    "%s: formula depends on too many other cells".formatted(cell.getAddress()), e);
         }
     }
 }

@@ -7,14 +7,16 @@ import static inventory.importing.Workbooks.withRows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.stream.IntStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.poifs.crypt.EncryptionInfo;
@@ -25,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.InputStreamSource;
 
 class InventorySheetReaderTest {
 
@@ -77,7 +81,9 @@ class InventorySheetReaderTest {
             "04/13/2026, is not a valid date",
             "yesterday, is not a valid date",
             "03/04/26, is not a valid date",
-            "2026-06-16, is in the future"})
+            "2026-06-16, is in the future",
+            "0001-01-01, is before 1900",
+            "-2025-01-01, is before 1900"})
     void rejectsBadDates(String date, String message) {
         assertThat(errorFor("SKU", date, 1, 1)).satisfies(error -> {
             assertThat(error.column()).isEqualTo("Purchase Date");
@@ -103,8 +109,9 @@ class InventorySheetReaderTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
-            "-5|must be zero or more, found -5.00",
-            "-$5|must be zero or more, found -5.00",
+            "-5|must be zero or more, found -5",
+            "-$5|must be zero or more, found -5",
+            "-0.001|must be zero or more, found -0.001",
             "12,50|'12,50' is not a number",
             "free|'free' is not a number",
             "10000000000|must not exceed 9999999999.99"})
@@ -137,9 +144,125 @@ class InventorySheetReaderTest {
             "=VLOOKUP(\"x\",A1:B1,2,FALSE)|E2: formula returns #N/A",
             "=E2+1|E2: formula refers to itself",
             "=\"\"|E2: formula returns nothing",
+            "=[1]Sheet1!A1|E2: formula cannot be evaluated",
             "=CUBEVALUE(\"a\")|E2: formula uses a function that is not supported (CUBEVALUE(\"a\"))"})
     void reportsFormulasThatFail(String formula, String message) {
         assertThat(errorFor("SKU", "2026-01-31", formula, 1)).isEqualTo(new RowError(2, "Unit Price", message));
+    }
+
+    @Test
+    void ignoresInvisibleDifferencesInText() {
+        var sheet = reader.read(withRows(
+                row("A-1\u00a0", "Mouse\nblack", "Input", "\u00a02026-01-31", "12\u00a0", 1),
+                row("A-2", "\u00a0", "Input", "2026-01-31", 1, 1)));
+
+        assertThat(sheet.entries()).singleElement().satisfies(entry -> {
+            assertThat(entry.sku()).isEqualTo("A-1");
+            assertThat(entry.name()).isEqualTo("Mouse black");
+            assertThat(entry.unitPrice()).isEqualTo("12.00");
+        });
+        assertThat(sheet.errors()).containsExactly(new RowError(3, "Product Name", "is empty"));
+    }
+
+    @Test
+    void rejectsControlCharacters() {
+        assertThat(errorFor("=\"A\"&CHAR(1)", "2026-01-31", 1, 1).message())
+                .isEqualTo("contains an unprintable character");
+        assertThat(errorFor("A_x0000_1", "2026-01-31", 1, 1).message())
+                .isEqualTo("contains an unprintable character");
+    }
+
+    @Test
+    void acceptsNonBreakingSpacesInHeaders() {
+        var sheet = reader.read(sheet(new XSSFWorkbook(),
+                row("Product\u00a0SKU", "Product Name\u00a0", "Category", "Purchase Date", "Unit Price", "Quantity"),
+                row("A", "B", "C", "2026-01-31", 1, 1)));
+
+        assertThat(sheet.entries()).hasSize(1);
+    }
+
+    @Test
+    void keepsAllDigitsOfNumbersInTextFormattedCells() throws Exception {
+        try (var workbook = new XSSFWorkbook(withRows(row(4006381333931L, "B", "C", "2026-01-31", 1, 1)).getInputStream());
+                var out = new ByteArrayOutputStream()) {
+            var text = workbook.createCellStyle();
+            text.setDataFormat(workbook.createDataFormat().getFormat("@"));
+            workbook.getSheetAt(0).getRow(1).getCell(0).setCellStyle(text);
+            workbook.write(out);
+
+            assertThat(reader.read(new ByteArrayResource(out.toByteArray())).entries().getFirst().sku())
+                    .isEqualTo("4006381333931");
+        }
+    }
+
+    @Test
+    void rejectsDateFormulasThatPointAtAnEmptyCell() throws Exception {
+        try (var workbook = new XSSFWorkbook(withRows(row("A", "B", "C", LocalDate.of(2026, 1, 31), 1, 1)).getInputStream());
+                var out = new ByteArrayOutputStream()) {
+            workbook.getSheetAt(0).getRow(1).getCell(3).setCellFormula("Z50");
+            workbook.write(out);
+
+            assertThat(reader.read(new ByteArrayResource(out.toByteArray())).errors())
+                    .containsExactly(new RowError(2, "Purchase Date", "0 is not a date"));
+        }
+    }
+
+    @Test
+    void rejectsFormulasInWorkbooksWithThe1904DateSystem() throws Exception {
+        try (var workbook = new XSSFWorkbook(withRows(
+                    row("A", "B", "C", "2026-01-31", 1, "=YEAR(DATE(2025,3,1))"),
+                    row("D", "E", "F", "2026-01-31", 1, 1)).getInputStream());
+                var out = new ByteArrayOutputStream()) {
+            workbook.getCTWorkbook().getWorkbookPr().setDate1904(true);
+            workbook.write(out);
+
+            var sheet = reader.read(new ByteArrayResource(out.toByteArray()));
+            assertThat(sheet.entries()).hasSize(1);
+            assertThat(sheet.errors()).containsExactly(new RowError(2, "Quantity",
+                    "F2: formulas cannot be evaluated in a workbook that uses the 1904 date system"));
+        }
+    }
+
+    @Test
+    void rejectsFormulaChainsThatAreTooLong() {
+        Object[][] rows = IntStream.rangeClosed(2, 20_001)
+                .mapToObj(n -> row("SKU-" + n, "Name", "Category", "2026-01-31", 1, "=F" + (n + 1) + "+0"))
+                .toArray(Object[][]::new);
+
+        assertRejected(withRows(rows), "F2: formula depends on too many other cells");
+    }
+
+    @Test
+    void rejectsMoreRowsThanTheLimit() {
+        Object[][] rows = new Object[50_001][];
+        Arrays.fill(rows, row("A", "B", "C", "2026-01-31", 1, 1));
+
+        assertRejected(withRows(rows), "The workbook is too large. Import at most 50,000 rows at a time");
+    }
+
+    @Test
+    void skipsRowsWhoseFormulasAllReturnNothing() {
+        Object[] template = new Object[6];
+        Arrays.fill(template, "=IF(Z9=\"\",\"\",Z9)");
+        var sheet = reader.read(withRows(
+                row("A", "B", "C", "2026-01-31", 1, 1), template, row(null, null, null, null, null, "=IF(A4=\"\",\"\",1)")));
+
+        assertThat(sheet.totalRows()).isEqualTo(1);
+        assertThat(sheet.errors()).isEmpty();
+    }
+
+    @Test
+    void rejectsWorkbooksThatAreTooLarge() throws Exception {
+        var oversized = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(oversized)) {
+            for (int part = 0; part < 6; part++) {
+                zip.putNextEntry(new ZipEntry("xl/worksheets/sheet" + part + ".xml"));
+                zip.write(new byte[10 * 1024 * 1024]);
+            }
+        }
+
+        assertRejected(new ByteArrayResource(oversized.toByteArray()),
+                "The workbook is too large. Import at most 50,000 rows at a time");
     }
 
     @Test
@@ -183,7 +306,7 @@ class InventorySheetReaderTest {
 
     @Test
     void rejectsFilesThatAreNotWorkbooks() {
-        assertRejected(new ByteArrayInputStream("sku,name\n1,2".getBytes()),
+        assertRejected(new ByteArrayResource("sku,name\n1,2".getBytes()),
                 "The file is not a readable Excel workbook (.xlsx or .xls)");
     }
 
@@ -194,12 +317,12 @@ class InventorySheetReaderTest {
             var encryptor = new EncryptionInfo(EncryptionMode.agile).getEncryptor();
             encryptor.confirmPassword("secret");
             try (var out = encryptor.getDataStream(container)) {
-                withRows().transferTo(out);
+                withRows().getInputStream().transferTo(out);
             }
             container.writeFilesystem(encrypted);
         }
 
-        assertRejected(new ByteArrayInputStream(encrypted.toByteArray()),
+        assertRejected(new ByteArrayResource(encrypted.toByteArray()),
                 "The file is password-protected. Remove the password and try again");
     }
 
@@ -215,7 +338,7 @@ class InventorySheetReaderTest {
         return sheet.errors().getFirst();
     }
 
-    private void assertRejected(InputStream file, String message) {
+    private void assertRejected(InputStreamSource file, String message) {
         assertThatThrownBy(() -> reader.read(file)).isInstanceOf(InvalidFileException.class).hasMessage(message);
     }
 }

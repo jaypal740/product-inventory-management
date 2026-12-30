@@ -1,6 +1,16 @@
 package inventory.importing;
 
+import java.time.LocalDate;
 import java.util.List;
 
-record ImportResult(int totalRows, int imported, int rejected, List<RowError> errors) {
+/**
+ * Every row of the file is counted once, as imported, already imported or rejected.
+ *
+ * @param rejected number of rejected rows, which can be lower than the number of errors
+ */
+record ImportResult(int totalRows, int imported, int rejected, List<KnownRow> alreadyImported, List<RowError> errors) {
+
+    /** A row whose SKU and purchase date were stored by an earlier import. The stored values stay as they are. */
+    record KnownRow(int row, String sku, LocalDate purchaseDate) {
+    }
 }

@@ -10,4 +10,5 @@ RUN useradd --system --no-create-home inventory
 USER inventory
 COPY --from=build /app/target/inventory.jar /app/inventory.jar
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/inventory.jar"]
+# Exit when out of memory, so compose restarts the service instead of leaving it hung.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=50", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/inventory.jar"]

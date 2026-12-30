@@ -1,7 +1,5 @@
 package inventory.importing;
 
-import java.util.Locale;
-
 enum Column {
 
     SKU("Product SKU"),
@@ -18,6 +16,6 @@ enum Column {
     }
 
     boolean matches(String text) {
-        return text.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT).equals(header.toLowerCase(Locale.ROOT));
+        return CellReader.normaliseSpaces(text).equalsIgnoreCase(header);
     }
 }
