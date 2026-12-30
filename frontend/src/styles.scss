@@ -49,6 +49,12 @@ html {
       header-headline-tracking: normal,
     )
   );
+  @include mat.form-field-overrides(
+    (
+      container-height: 40px,
+      container-vertical-padding: 8px,
+    )
+  );
   @include mat.select-overrides(
     (
       container-elevation-shadow: 0 0 0 1px #dcdcdc,

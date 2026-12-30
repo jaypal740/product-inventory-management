@@ -1,14 +1,26 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
-import { Component, Resource, Signal, computed, inject, linkedSignal, signal } from '@angular/core';
-import { rxResource, toSignal } from '@angular/core/rxjs-interop';
+import {
+  Component,
+  Resource,
+  Signal,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { rxResource, takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatFormField } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
+import { MatOption, MatSelect } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
-import { finalize, map, timer } from 'rxjs';
+import { Subject, debounceTime, finalize, map, timer } from 'rxjs';
 import { ImportReport, ImportReportData, describeOutcome } from './import-report/import-report';
 import {
   InventoryApi,
@@ -38,8 +50,12 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
     DatePipe,
     DecimalPipe,
     MatButton,
+    MatFormField,
+    MatInput,
     MatMenuModule,
+    MatOption,
     MatPaginator,
+    MatSelect,
     MatSort,
     MatSortHeader,
     MatTableModule,
@@ -69,21 +85,34 @@ export class App {
     size: 10,
     sort: 'purchaseDate',
     direction: 'desc',
+    search: '',
+    category: '',
   });
+  protected readonly searchText = signal('');
+  private readonly typed = new Subject<string>();
+
   // reload() is ignored while a request is in flight, which would keep pre-import figures.
-  private readonly summaryRevision = signal(0);
+  private readonly stockRevision = signal(0);
 
   protected readonly products = rxResource({
     params: () => this.query(),
-    stream: ({ params }) => this.api.products(params),
+    stream: ({ params }) =>
+      this.api
+        .products(params)
+        .pipe(map((page) => ({ ...page, filtered: !!(params.search || params.category) }))),
+  });
+  protected readonly categories = rxResource({
+    params: () => this.stockRevision(),
+    stream: () => this.api.categories(),
   });
   protected readonly summary = rxResource({
-    params: () => this.summaryRevision(),
+    params: () => this.stockRevision(),
     stream: () => this.api.summary(),
   });
 
   protected readonly shownPage = lastValue(this.products);
   protected readonly shownSummary = lastValue(this.summary);
+  protected readonly shownCategories = lastValue(this.categories);
 
   protected readonly loadFailure = computed(() => {
     const productsError = this.products.error();
@@ -91,7 +120,13 @@ export class App {
       return `Could not load products. ${describeFailure(productsError)}`;
     }
     const summaryError = this.summary.error();
-    return summaryError ? `Could not load the summary. ${describeFailure(summaryError)}` : null;
+    if (summaryError) {
+      return `Could not load the summary. ${describeFailure(summaryError)}`;
+    }
+    const categoriesError = this.categories.error();
+    return categoriesError
+      ? `Could not load the categories. ${describeFailure(categoriesError)}`
+      : null;
   });
 
   protected readonly sharedDemo = SHARED_DEMO;
@@ -99,6 +134,30 @@ export class App {
     initialValue: false,
   });
   protected readonly importing = signal(false);
+
+  constructor() {
+    this.typed.pipe(debounceTime(250), takeUntilDestroyed()).subscribe((text) => {
+      const search = text.trim();
+      if (search !== this.query().search) {
+        this.query.update((query) => ({ ...query, page: 0, search }));
+      }
+    });
+  }
+
+  protected search(text: string): void {
+    this.searchText.set(text);
+    this.typed.next(text);
+  }
+
+  protected filterByCategory(category: string): void {
+    this.query.update((query) => ({ ...query, page: 0, category }));
+  }
+
+  protected clearFilters(): void {
+    // Also replaces a search that is still waiting for the typing to stop.
+    this.search('');
+    this.query.update((query) => ({ ...query, page: 0, search: '', category: '' }));
+  }
 
   protected changeSort({ active, direction }: Sort): void {
     this.query.update((query) => ({
@@ -115,7 +174,7 @@ export class App {
 
   protected retry(): void {
     this.query.update((query) => ({ ...query }));
-    this.summaryRevision.update((revision) => revision + 1);
+    this.stockRevision.update((revision) => revision + 1);
   }
 
   private openReport(data: ImportReportData): void {
@@ -127,12 +186,14 @@ export class App {
     });
   }
 
+  /** Without filters, because they could hide the rows that were just imported. */
   private reloadFromFirstPage(): void {
-    this.query.update((query) => ({ ...query, page: 0 }));
-    this.summaryRevision.update((revision) => revision + 1);
+    this.clearFilters();
+    this.stockRevision.update((revision) => revision + 1);
   }
 
-  // The empty state is gone after an import, so the dialog needs a button that stays to return to.
+  // The dialog returns focus to this button. The one in the empty state is gone by then, and Safari
+  // does not focus a button that is clicked.
   protected chooseFile(returnFocusTo: MatButton, input: HTMLInputElement): void {
     returnFocusTo.focus();
     input.click();
@@ -142,9 +203,13 @@ export class App {
     const file = input.files?.[0];
     // Without this, choosing the same file again fires no change event.
     input.value = '';
-    if (!file) {
-      return;
+    if (file) {
+      this.importFile(file);
     }
+  }
+
+  private importFile(file: File): void {
+    this.snackBar.dismiss();
     this.importing.set(true);
     this.api
       .importFile(file)
@@ -158,7 +223,9 @@ export class App {
           } else {
             this.openReport({ fileName: file.name, outcome: result });
           }
-          this.reloadFromFirstPage();
+          if (result.imported > 0) {
+            this.reloadFromFirstPage();
+          }
         },
         error: (error: unknown) => {
           let failure = describeFailure(error);

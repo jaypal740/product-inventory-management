@@ -10,6 +10,8 @@ export interface ProductQuery {
   size: number;
   sort: ProductSortField;
   direction: 'asc' | 'desc';
+  search: string;
+  category: string;
 }
 
 export interface Product {
@@ -61,10 +63,21 @@ export interface ImportResult {
 export class InventoryApi {
   private readonly http = inject(HttpClient);
 
-  products({ page, size, sort, direction }: ProductQuery): Observable<ProductPage> {
+  products({
+    page,
+    size,
+    sort,
+    direction,
+    search,
+    category,
+  }: ProductQuery): Observable<ProductPage> {
     return this.http.get<ProductPage>('/api/products', {
-      params: { page, size, sort: `${sort},${direction}` },
+      params: { page, size, sort: `${sort},${direction}`, search, category },
     });
+  }
+
+  categories(): Observable<string[]> {
+    return this.http.get<string[]>('/api/products/categories');
   }
 
   summary(): Observable<InventorySummary> {

@@ -34,6 +34,11 @@ td {
   overflow-wrap: anywhere;
 }
 
+// Column names are known and short, so they never need to break inside a word.
+.column {
+  overflow-wrap: normal;
+}
+
 .number {
   width: 3rem;
   padding-right: 1.25rem;

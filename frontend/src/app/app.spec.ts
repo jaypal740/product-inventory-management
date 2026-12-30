@@ -52,7 +52,14 @@ describe('Dashboard', () => {
   afterEach(() => http.verify({ ignoreCancelled: true }));
 
   const productsRequest = (): TestRequest => http.expectOne((r) => r.url === '/api/products');
-  const summaryRequest = (): TestRequest => http.expectOne('/api/products/summary');
+  // The categories are requested whenever the summary is.
+  const summaryRequest = (): TestRequest => {
+    http
+      .match('/api/products/categories')
+      .filter((request) => !request.cancelled)
+      .forEach((request) => request.flush(['Cables', 'Hardware']));
+    return http.expectOne('/api/products/summary');
+  };
   const text = (selector = 'main'): string =>
     (root.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const button = (label: string): HTMLButtonElement => {
@@ -160,7 +167,7 @@ describe('Dashboard', () => {
   it('requests the chosen page size', async () => {
     await load();
 
-    await click(root.querySelector('.mat-mdc-select-trigger'));
+    await click(root.querySelector('mat-paginator .mat-mdc-select-trigger'));
     const option = Array.from(document.querySelectorAll('mat-option')).find(
       (o) => o.textContent?.trim() === '25',
     );
@@ -196,6 +203,97 @@ describe('Dashboard', () => {
     productsRequest().flush(pageOf([widget], 25, 1));
     await settle();
     expect(text()).not.toContain('Loading…');
+  });
+
+  const type = (text: string) => {
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+  };
+  const typingStops = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    await settle();
+  };
+
+  it('searches from the first page once typing stops', async () => {
+    await load();
+    await click(nextPage());
+    productsRequest().flush(pageOf([widget], 25, 1));
+    await settle();
+
+    type('wi');
+    type(' widget ');
+    http.expectNone((r) => r.url === '/api/products');
+    await typingStops();
+
+    const request = productsRequest();
+    expect(request.request.params.get('search')).toBe('widget');
+    expect(params(request).page).toBe('0');
+    request.flush(pageOf([widget]));
+    await settle();
+  });
+
+  it('filters by category and clears the filters', async () => {
+    await load();
+    await click(root.querySelector('.category .mat-mdc-select-trigger'));
+    const options = Array.from(document.querySelectorAll('mat-option'));
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      'All categories',
+      'Cables',
+      'Hardware',
+    ]);
+    await click(options[1]);
+
+    const request = productsRequest();
+    expect(request.request.params.get('category')).toBe('Cables');
+    request.flush(pageOf([]));
+    await settle();
+    expect(text()).toContain('No products match these filters.');
+    expect(text()).not.toContain('No products yet');
+
+    // A search still waiting to be sent must not come back after clearing.
+    type('late');
+    TestBed.tick();
+    await click(button('Clear filters'));
+    const cleared = productsRequest();
+    expect(cleared.request.params.get('search')).toBe('');
+    expect(cleared.request.params.get('category')).toBe('');
+    expect(text()).not.toContain('No products match');
+    cleared.flush(pageOf([widget]));
+    await typingStops();
+    expect(text('tbody')).toContain('WID-1');
+  });
+
+  it('keeps the search when a request fails, so that it can be changed', async () => {
+    await load();
+    type('wid');
+    await typingStops();
+    productsRequest().flush('', { status: 502, statusText: 'Bad Gateway' });
+    await settle();
+
+    expect(text('[role=alert]')).toContain('Could not load products.');
+    expect(root.querySelector('table')).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('wid');
+  });
+
+  it('keeps the filters after an import that stored nothing', async () => {
+    await load();
+    type('wid');
+    await typingStops();
+    productsRequest().flush(pageOf([widget]));
+    await settle();
+
+    await choose(workbook);
+    http.expectOne('/api/imports').flush({
+      totalRows: 1,
+      imported: 0,
+      rejected: 1,
+      alreadyImported: [],
+      errors: [{ row: 2, column: 'Quantity', message: 'is empty' }],
+    } satisfies ImportResult);
+    await settle();
+
+    expect(root.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('wid');
   });
 
   it('says when there are no products', async () => {

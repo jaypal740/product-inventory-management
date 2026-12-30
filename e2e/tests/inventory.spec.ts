@@ -126,6 +126,25 @@ test('sorts and pages through all products', async ({ page }) => {
   await expect(firstRow(page)).toContainText('20 Dec 2026');
 });
 
+test('searches and filters by category', async ({ page }) => {
+  await page.getByRole('searchbox').fill('dell');
+  await expect(firstRow(page)).toContainText('Dell');
+  await expect(page.getByText('1 – 5 of 5')).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Category' }).click();
+  await page.getByRole('option', { name: 'Monitors' }).click();
+  await expect(table(page).locator('tbody tr').filter({ hasNotText: 'Monitors' })).toHaveCount(0);
+  await expectAccessible(page);
+
+  await page.getByRole('searchbox').fill('no such product');
+  await expect(page.getByText('No products match these filters.')).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByText('1 – 10 of 42')).toBeVisible();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+});
+
 test('recovers when the server comes back', async ({ page }) => {
   await page.route('**/api/products?*', (route) => route.fulfill({ status: 502 }));
   await page.reload();

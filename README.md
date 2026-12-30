@@ -10,7 +10,7 @@ Java 27, Spring Boot 4.2, Apache POI 6, PostgreSQL 18, Angular 22.
 
 https://stock-import.onrender.com
 
-It runs on Render's free plan, set up by `render.yaml`. After 15 idle minutes the backend sleeps, so the next request can take a minute or more. The demo has no login and its data is shared by everyone who visits, so the samples may already be imported. To fit the plan's 512 MB of memory, it accepts at most 10,000 rows per file. The database expires around 29 January 2027.
+It runs on Render's free plan, set up by `render.yaml`. After 15 idle minutes the backend sleeps, so the next request can take a minute or more. The demo has no login and its data is shared by everyone who visits, so the samples may already be imported. To fit the plan's 512 MB of memory, it accepts at most 10,000 rows and 10 MB of unzipped content per file. The database expires around 29 January 2027.
 
 ## Run
 
@@ -20,7 +20,7 @@ Only Docker is needed.
 docker compose up --build
 ```
 
-Open http://localhost:8080 and import these files from `frontend/public/samples/`, in this order:
+Open http://localhost:8080, then use **Import data**. Try these from `frontend/public/samples/`, in this order:
 
 1. `inventory-valid.xlsx` (also under **Sample files** on the page, with a blank template): 36 rows, all accepted, some with formulas
 2. `inventory-with-errors.xlsx`: 6 rows are imported, 9 are rejected for different reasons, and 1 is already in the inventory
@@ -31,7 +31,7 @@ Optional settings, as environment variables or in a `.env` file:
 |---|---|---|
 | `APP_PORT` | `8080` | Port on your machine |
 | `APP_TIMEZONE` | `UTC` | Decides which day is "today" for stock age, e.g. `Asia/Kolkata` |
-| `IMPORT_MAX_ROWS` | `50000` | Most rows in one file. 50,000 rows need 1 GB of memory for the backend |
+| `IMPORT_MAX_ROWS` | `50000` | Most rows in one file. 50,000 rows need 1 GB of memory for the backend. The limit on unzipped content follows it: 1 MB per 1,000 rows, and at least 10 MB |
 | `DB_PASSWORD` | `inventory` | Only applied when the database is first created |
 
 `docker compose down` keeps the data. Add `-v` to delete it.
@@ -55,6 +55,7 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 
 ## Assumptions
 
+- **The totals cover the whole inventory**, also while the table is filtered.
 - **Total products** counts distinct SKUs. The number of stock entries is shown beneath it, because one SKU can have several purchase dates.
 - **Average stock age** is a plain average over entries, not weighted by quantity.
 - **SKUs are case-sensitive:** `ab-1` and `AB-1` are different products. Extra and non-breaking spaces are ignored.
@@ -66,7 +67,8 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 | Endpoint | |
 |---|---|
 | `POST /api/imports` | Multipart upload, field `file` |
-| `GET /api/products?page=0&size=10&sort=unitPrice,desc` | One page of entries |
+| `GET /api/products?page=0&size=10&sort=unitPrice,desc` | One page of entries. `search` (part of the SKU or name) and `category` are optional |
+| `GET /api/products/categories` | Category names for the filter |
 | `GET /api/products/summary` | The three totals |
 
 Rejected requests return `application/problem+json` with the reason in `detail`.
