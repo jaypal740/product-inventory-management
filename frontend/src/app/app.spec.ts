@@ -205,6 +205,25 @@ describe('Dashboard', () => {
     expect(root.querySelector('table')).toBeNull();
   });
 
+  it('offers the import action in the empty state', async () => {
+    await load(pageOf([]));
+    const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+    const open = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+
+    await click(root.querySelector('.empty button'));
+
+    expect(open).toHaveBeenCalled();
+    // The empty state disappears after an import, so the dialog must return focus to the header.
+    expect(document.activeElement).toBe(root.querySelector('header button'));
+  });
+
+  it('labels the paginator in rows and groups large counts', async () => {
+    await load(pageOf([widget], 12345));
+
+    expect(text('mat-paginator')).toContain('Rows per page');
+    expect(text('mat-paginator')).toContain('1 – 10 of 12,345');
+  });
+
   it('offers a retry when loading fails', async () => {
     productsRequest().flush('<html>Bad gateway</html>', { status: 502, statusText: 'Bad Gateway' });
     summaryRequest().flush(summary);

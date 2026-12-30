@@ -33,11 +33,20 @@
   @if (!products.error() && shownPage(); as page) {
     @if (page.page.totalElements === 0) {
       <div class="empty">
-        <p>No products yet. Import an Excel file to get started.</p>
+        <p class="lead">No products yet. Import an Excel file to get started.</p>
         <p class="hint">
           Its first sheet needs the columns Product SKU, Product Name, Category, Purchase Date, Unit
           Price and Quantity.
         </p>
+        <button
+          matButton="filled"
+          type="button"
+          [disabled]="importing()"
+          disabledInteractive
+          (click)="importing() || chooseFile(importButton, fileInput)"
+        >
+          {{ importing() ? 'Importing…' : 'Import data' }}
+        </button>
       </div>
     } @else {
       <section class="products">
@@ -52,9 +61,11 @@
             [dataSource]="page.content"
             [attr.aria-busy]="products.isLoading()"
           >
-            <ng-container matColumnDef="sku">
+            <ng-container matColumnDef="sku" sticky>
               <th mat-header-cell mat-sort-header *matHeaderCellDef>SKU</th>
-              <td mat-cell class="text" *matCellDef="let product">{{ product.sku }}</td>
+              <td mat-cell class="sku" *matCellDef="let product">
+                <span>{{ product.sku }}</span>
+              </td>
             </ng-container>
             <ng-container matColumnDef="name">
               <th mat-header-cell mat-sort-header *matHeaderCellDef>Name</th>
@@ -106,7 +117,7 @@
                 class="number"
                 *matHeaderCellDef
               >
-                Stock age (days)
+                Stock&nbsp;age (days)
               </th>
               <td mat-cell class="number" *matCellDef="let product">
                 {{ product.stockAgeDays | number }}

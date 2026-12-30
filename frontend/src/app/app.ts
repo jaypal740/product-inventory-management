@@ -3,7 +3,7 @@ import { Component, Resource, Signal, computed, inject, linkedSignal, signal } f
 import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatPaginator, PageEvent } from '@angular/material/paginator';
+import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
@@ -16,6 +16,7 @@ import {
   describeFailure,
   isResponseLost,
 } from './inventory-api';
+import { paginatorLabels } from './paginator-labels';
 import { SummaryCard } from './summary-card/summary-card';
 
 // A resource has no value while it loads new params; keep showing the previous one.
@@ -39,6 +40,7 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
     MatTableModule,
     SummaryCard,
   ],
+  providers: [{ provide: MatPaginatorIntl, useFactory: paginatorLabels }],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -119,6 +121,12 @@ export class App {
   private reloadFromFirstPage(): void {
     this.query.update((query) => ({ ...query, page: 0 }));
     this.summaryRevision.update((revision) => revision + 1);
+  }
+
+  // The empty state is gone after an import, so the dialog needs a button that stays to return to.
+  protected chooseFile(returnFocusTo: MatButton, input: HTMLInputElement): void {
+    returnFocusTo.focus();
+    input.click();
   }
 
   protected importFrom(input: HTMLInputElement): void {

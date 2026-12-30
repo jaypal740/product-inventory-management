@@ -82,6 +82,12 @@ describe('ImportReport', () => {
     expect(root.querySelector('[aria-label="Rejected rows"]')).toBeNull();
   });
 
+  it('names the known rows the same whether they are open or closed', async () => {
+    const root = await render({ totalRows: 2, alreadyImported: known(2) });
+
+    expect(text(root.querySelector('summary'))).toBe('Rows already in the inventory');
+  });
+
   it('limits long lists to 200 rows and says so', async () => {
     const root = await render({
       totalRows: 5000,

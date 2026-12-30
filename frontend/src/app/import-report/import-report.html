@@ -1,5 +1,5 @@
 <h2 mat-dialog-title>{{ title }}</h2>
-<mat-dialog-content tabindex="0">
+<mat-dialog-content class="scroll" tabindex="0">
   <p class="file">{{ data.fileName }}</p>
 
   @if (failure) {
@@ -36,7 +36,7 @@
 
   @if (result && shownKnown.length) {
     <details>
-      <summary>Show rows already in the inventory</summary>
+      <summary>Rows already in the inventory</summary>
       <p>
         These have the same SKU and purchase date as a stored entry, which was left unchanged.
         @if (result.alreadyImported.length > shownKnown.length) {

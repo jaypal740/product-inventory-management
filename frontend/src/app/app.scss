@@ -42,10 +42,16 @@ header button {
   color: var(--error);
 }
 
+.failure + .loading {
+  margin-top: 0;
+}
+
+// Its height is the gap between the summary and the table, so showing text moves nothing.
 .loading {
-  height: 1.5rem;
+  height: 1rem;
   margin: 0;
-  line-height: 1.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
   color: var(--text-muted);
 }
 
@@ -66,9 +72,15 @@ header button {
   margin: 0;
 }
 
+.empty .lead {
+  font-weight: 600;
+}
+
 .empty .hint {
-  margin-top: 0.25rem;
+  max-width: 34rem;
+  margin: 0.25rem auto 1rem;
   color: var(--text-muted);
+  text-wrap: balance;
 }
 
 .products {
@@ -92,22 +104,28 @@ td {
   white-space: nowrap;
 }
 
+td {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
 td.text {
-  min-width: 8.5rem;
   max-width: 20rem;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-td.name {
-  min-width: 12rem;
+// Stays on one line unless it is unusually long, which min-width on a cell cannot promise.
+td.sku span {
+  display: block;
+  width: max-content;
+  max-width: 14rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 64rem) {
-  th,
-  td {
-    padding: 0 0.625rem;
-  }
+td.name {
+  min-width: 10rem;
 }
 
 .number {
@@ -117,4 +135,64 @@ td.name {
 
 mat-paginator {
   border-top: 1px solid var(--border);
+}
+
+// Tighter cells and two-line headings keep all seven columns visible on a tablet.
+@media (max-width: 64rem) {
+  th,
+  td {
+    padding-right: 0.375rem;
+    padding-left: 0.375rem;
+    font-size: 0.8125rem;
+  }
+
+  th {
+    white-space: normal;
+  }
+
+  th:first-of-type,
+  td:first-of-type {
+    padding-left: 0.75rem;
+  }
+
+  th:last-of-type,
+  td:last-of-type {
+    padding-right: 0.75rem;
+  }
+
+  td.text:not(.name) {
+    min-width: 5.5rem;
+  }
+
+  td.sku span {
+    max-width: 9rem;
+  }
+}
+
+// On a phone the table scrolls sideways, so the SKU stays put to identify each row.
+@media (max-width: 40rem) {
+  th {
+    white-space: nowrap;
+  }
+
+  td.sku span {
+    max-width: 7.5rem;
+  }
+}
+
+// Below this width the columns no longer all fit, so mark the edge they slide under.
+@media (max-width: 47.99rem) {
+  .mat-mdc-table-sticky {
+    border-right: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 30rem) {
+  h1 {
+    flex-basis: 100%;
+  }
+
+  header a {
+    margin-right: auto;
+  }
 }
