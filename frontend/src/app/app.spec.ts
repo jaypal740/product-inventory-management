@@ -215,6 +215,7 @@ describe('Dashboard', () => {
     expect(text()).not.toContain('No products yet');
 
     await click(button('Retry'));
+    expect(document.activeElement).toBe(button('Import data'));
     await load();
 
     expect(root.querySelector('[role=alert]')).toBeNull();
@@ -231,6 +232,13 @@ describe('Dashboard', () => {
 
     await click(button('Retry'));
     await load();
+  });
+
+  it('offers a sample workbook to download', async () => {
+    await load();
+    const link = root.querySelector<HTMLAnchorElement>('header a[download]');
+    expect(link?.textContent?.trim()).toBe('Download sample');
+    expect(link?.getAttribute('href')).toBe('samples/inventory-valid.xlsx');
   });
 
   it('opens the file picker from the Import data button', async () => {
@@ -255,12 +263,22 @@ describe('Dashboard', () => {
     const upload = http.expectOne('/api/imports');
     expect(upload.request.method).toBe('POST');
     expect((upload.request.body as FormData).get('file')).toBeInstanceOf(File);
-    expect(button('Importing…').disabled).toBe(true);
+    expect(button('Importing…').getAttribute('aria-disabled')).toBe('true');
+    expect(text('main > [role=status]')).toBe('Importing…');
+    const open = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+    button('Importing…').click();
+    expect(open).not.toHaveBeenCalled();
     expect(reset).toHaveBeenCalledWith('');
 
-    upload.flush({ totalRows: 1, imported: 1, rejected: 0, errors: [] } satisfies ImportResult);
+    upload.flush({
+      totalRows: 1,
+      imported: 1,
+      rejected: 0,
+      alreadyImported: [],
+      errors: [],
+    } satisfies ImportResult);
     await settle();
-    expect(button('Import data').disabled).toBe(false);
+    expect(button('Import data').getAttribute('aria-disabled')).not.toBe('true');
     await load();
   });
 
@@ -275,21 +293,36 @@ describe('Dashboard', () => {
       totalRows: 45,
       imported: 42,
       rejected: 3,
+      alreadyImported: [],
       errors: [{ row: 7, column: 'Quantity', message: 'Quantity must be a whole number' }],
     } satisfies ImportResult);
     await settle();
 
-    expect(text('[role=status].import-counts')).toBe('42 rows imported, 3 rejected');
-    expect(text('app-import-result tbody')).toContain('Quantity must be a whole number');
+    const dialog = document.querySelector('mat-dialog-container')!;
+    expect(dialog.querySelector('h2')?.textContent).toBe('42 rows imported, 3 rejected');
+    expect(dialog.textContent).toContain('stock.xlsx');
+    expect(dialog.querySelector('tbody')?.textContent).toContain('Quantity must be a whole number');
     const products = productsRequest();
     expect(params(products).page).toBe('0');
     products.flush(pageOf([widget]));
     summaryRequest().flush({ ...summary, inventoryValue: 9000 });
     await settle();
     expect(text('app-summary-card')).toContain('$9,000.00');
+  });
 
-    await click(button('Dismiss'));
-    expect(text('app-import-result')).toBe('');
+  it('confirms a clean import without opening a dialog', async () => {
+    await load();
+    await choose(workbook);
+    http
+      .expectOne('/api/imports')
+      .flush({ totalRows: 36, imported: 36, rejected: 0, alreadyImported: [], errors: [] });
+    await settle();
+    await load();
+
+    expect(document.querySelector('mat-snack-bar-container')?.textContent).toContain(
+      'stock.xlsx: 36 rows imported',
+    );
+    expect(document.querySelector('mat-dialog-container')).toBeNull();
   });
 
   it('reloads the summary after an import even if an older request is pending', async () => {
@@ -297,12 +330,16 @@ describe('Dashboard', () => {
     const stale = summaryRequest();
 
     await choose(workbook);
-    http.expectOne('/api/imports').flush({ totalRows: 1, imported: 1, rejected: 0, errors: [] });
+    http
+      .expectOne('/api/imports')
+      .flush({ totalRows: 1, imported: 1, rejected: 0, alreadyImported: [], errors: [] });
     await settle();
 
     expect(stale.cancelled).toBe(true);
     await load();
   });
+
+  const reportText = () => document.querySelector('mat-dialog-container')?.textContent ?? '';
 
   const failures = [
     {
@@ -317,12 +354,6 @@ describe('Dashboard', () => {
       status: 413,
       message: 'The file is too large to upload.',
     },
-    {
-      name: 'a plain message for a proxy 504',
-      body: '<html>504 Gateway Time-out</html>',
-      status: 504,
-      message: 'The server took too long to respond (504).',
-    },
   ];
 
   for (const failure of failures) {
@@ -335,20 +366,33 @@ describe('Dashboard', () => {
         .flush(failure.body, { status: failure.status, statusText: 'Error' });
       await settle();
 
-      expect(text('[role=alert]')).toContain(failure.message);
-      expect(button('Import data').disabled).toBe(false);
+      expect(reportText()).toContain(failure.message);
+      expect(button('Import data').getAttribute('aria-disabled')).not.toBe('true');
     });
   }
 
-  it('says the server is unreachable when the upload gets no response', async () => {
-    await load();
-    await choose(workbook);
+  const lostResponses = [
+    { name: 'the gateway times out', status: 504, message: 'The server took too long to respond' },
+    { name: 'the server is unreachable', status: 0, message: 'Cannot reach the server.' },
+  ];
 
-    http.expectOne('/api/imports').error(new ProgressEvent('error'));
-    await settle();
+  for (const { name, status, message } of lostResponses) {
+    it(`warns that the file may have been saved and reloads when ${name}`, async () => {
+      await load(pageOf([]));
+      await choose(workbook);
 
-    expect(text('[role=alert]')).toContain(
-      'Cannot reach the server. Check your connection and try again.',
-    );
-  });
+      const upload = http.expectOne('/api/imports');
+      if (status) {
+        upload.flush('<html></html>', { status, statusText: 'Error' });
+      } else {
+        upload.error(new ProgressEvent('error'));
+      }
+      await settle();
+      await load();
+
+      expect(reportText()).toContain(message);
+      expect(reportText()).toContain('The file may still have been imported');
+      expect(text('tbody')).toContain('WID-1');
+    });
+  }
 });

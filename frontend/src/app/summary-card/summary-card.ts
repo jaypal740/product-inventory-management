@@ -1,4 +1,4 @@
-import { CurrencyPipe, DecimalPipe } from '@angular/common';
+import { CurrencyPipe, DecimalPipe, formatNumber } from '@angular/common';
 import { Component, computed, input } from '@angular/core';
 import { InventorySummary } from '../inventory-api';
 
@@ -16,7 +16,6 @@ export class SummaryCard {
     if (days === undefined || days === null) {
       return '–';
     }
-    const rounded = Math.round(days);
-    return rounded === 1 ? '1 day' : `${rounded} days`;
+    return days === 1 ? '1 day' : `${formatNumber(days, 'en-US', '1.0-1')} days`;
   });
 }

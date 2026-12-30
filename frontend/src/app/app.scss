@@ -7,16 +7,21 @@
 
 header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem 1.25rem;
   margin-bottom: 1rem;
 }
 
 h1 {
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: 1.375rem;
   font-weight: 600;
+}
+
+header a {
+  padding: 0.25rem 0;
+  color: var(--mat-sys-primary);
 }
 
 header button {
@@ -29,7 +34,7 @@ header button {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin: 0 0 1rem;
+  margin: 1rem 0 0;
   padding: 0.75rem 1rem;
   border: 1px solid var(--error);
   border-radius: 6px;
@@ -57,6 +62,15 @@ header button {
   text-align: center;
 }
 
+.empty p {
+  margin: 0;
+}
+
+.empty .hint {
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+}
+
 .products {
   overflow: hidden;
 }
@@ -78,9 +92,22 @@ td {
   white-space: nowrap;
 }
 
-td.name {
-  min-width: 14rem;
+td.text {
+  min-width: 8.5rem;
+  max-width: 20rem;
   white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+td.name {
+  min-width: 12rem;
+}
+
+@media (max-width: 64rem) {
+  th,
+  td {
+    padding: 0 0.625rem;
+  }
 }
 
 .number {

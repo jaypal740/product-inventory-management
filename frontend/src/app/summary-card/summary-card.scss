@@ -1,6 +1,6 @@
 dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   gap: 1rem;
   min-height: 4.75rem;
   margin: 0;
@@ -8,6 +8,10 @@ dl {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
+}
+
+div {
+  min-width: 0;
 }
 
 dt {
@@ -18,6 +22,7 @@ dd {
   margin: 0;
   font-size: 1.5rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 

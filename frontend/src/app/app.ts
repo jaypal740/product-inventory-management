@@ -2,17 +2,19 @@ import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, Resource, Signal, computed, inject, linkedSignal, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatPaginator, PageEvent } from '@angular/material/paginator';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
 import { finalize } from 'rxjs';
-import { ImportResultPanel } from './import-result/import-result';
+import { ImportReport, ImportReportData, describeOutcome } from './import-report/import-report';
 import {
-  ImportResult,
   InventoryApi,
   ProductQuery,
   ProductSortField,
   describeFailure,
+  isResponseLost,
 } from './inventory-api';
 import { SummaryCard } from './summary-card/summary-card';
 
@@ -30,7 +32,6 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
     CurrencyPipe,
     DatePipe,
     DecimalPipe,
-    ImportResultPanel,
     MatButton,
     MatPaginator,
     MatSort,
@@ -43,6 +44,8 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
 })
 export class App {
   private readonly api = inject(InventoryApi);
+  private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
 
   protected readonly columns: ProductSortField[] = [
     'sku',
@@ -85,8 +88,6 @@ export class App {
   });
 
   protected readonly importing = signal(false);
-  protected readonly importResult = signal<ImportResult | null>(null);
-  protected readonly importFailure = signal<string | null>(null);
 
   protected changeSort({ active, direction }: Sort): void {
     this.query.update((query) => ({
@@ -106,6 +107,20 @@ export class App {
     this.summaryRevision.update((revision) => revision + 1);
   }
 
+  private openReport(data: ImportReportData): void {
+    this.dialog.open<ImportReport, ImportReportData>(ImportReport, {
+      data,
+      width: '46rem',
+      maxWidth: 'calc(100vw - 2rem)',
+      autoFocus: 'first-heading',
+    });
+  }
+
+  private reloadFromFirstPage(): void {
+    this.query.update((query) => ({ ...query, page: 0 }));
+    this.summaryRevision.update((revision) => revision + 1);
+  }
+
   protected importFrom(input: HTMLInputElement): void {
     const file = input.files?.[0];
     // Without this, choosing the same file again fires no change event.
@@ -114,19 +129,29 @@ export class App {
       return;
     }
     this.importing.set(true);
-    this.importResult.set(null);
-    this.importFailure.set(null);
     this.api
       .importFile(file)
       .pipe(finalize(() => this.importing.set(false)))
       .subscribe({
         next: (result) => {
-          this.importResult.set(result);
-          this.query.update((query) => ({ ...query, page: 0 }));
-          this.summaryRevision.update((revision) => revision + 1);
+          if (result.imported === result.totalRows) {
+            this.snackBar.open(`${file.name}: ${describeOutcome(result)}`, undefined, {
+              duration: 6000,
+            });
+          } else {
+            this.openReport({ fileName: file.name, outcome: result });
+          }
+          this.reloadFromFirstPage();
         },
-        error: (error: unknown) =>
-          this.importFailure.set(`Import failed. ${describeFailure(error)}`),
+        error: (error: unknown) => {
+          let failure = describeFailure(error);
+          if (isResponseLost(error)) {
+            failure +=
+              ' The file may still have been imported, so check the table before importing it again.';
+            this.reloadFromFirstPage();
+          }
+          this.openReport({ fileName: file.name, outcome: failure });
+        },
       });
   }
 }

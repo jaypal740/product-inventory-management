@@ -1,0 +1,69 @@
+<h2 mat-dialog-title>{{ title }}</h2>
+<mat-dialog-content tabindex="0">
+  <p class="file">{{ data.fileName }}</p>
+
+  @if (failure) {
+    <p>{{ failure }}</p>
+  }
+
+  @if (result && shownErrors.length) {
+    <p>
+      Correct these rows in the file and import it again. Rows that are already in the inventory
+      will be skipped.
+      @if (result.errors.length > shownErrors.length) {
+        Showing the first {{ shownErrors.length }} of {{ result.errors.length | number }} problems.
+      }
+    </p>
+    <table aria-label="Rejected rows">
+      <thead>
+        <tr>
+          <th scope="col" class="number">Row</th>
+          <th scope="col">Column</th>
+          <th scope="col">Problem</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (error of shownErrors; track $index) {
+          <tr>
+            <td class="number">{{ error.row }}</td>
+            <td>{{ error.column }}</td>
+            <td>{{ error.message }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+
+  @if (result && shownKnown.length) {
+    <details>
+      <summary>Show rows already in the inventory</summary>
+      <p>
+        These have the same SKU and purchase date as a stored entry, which was left unchanged.
+        @if (result.alreadyImported.length > shownKnown.length) {
+          Showing the first {{ shownKnown.length }} of {{ result.alreadyImported.length | number }}.
+        }
+      </p>
+      <table aria-label="Rows already in the inventory">
+        <thead>
+          <tr>
+            <th scope="col" class="number">Row</th>
+            <th scope="col">SKU</th>
+            <th scope="col">Purchase date</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (known of shownKnown; track known.row) {
+            <tr>
+              <td class="number">{{ known.row }}</td>
+              <td>{{ known.sku }}</td>
+              <td>{{ known.purchaseDate | date: 'd MMM y' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </details>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button matButton="filled" mat-dialog-close>Close</button>
+</mat-dialog-actions>

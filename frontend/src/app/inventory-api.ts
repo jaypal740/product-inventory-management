@@ -42,10 +42,18 @@ export interface RowError {
   message: string;
 }
 
+export interface KnownRow {
+  row: number;
+  sku: string;
+  purchaseDate: string;
+}
+
 export interface ImportResult {
   totalRows: number;
   imported: number;
   rejected: number;
+  /** Rows stored by an earlier import. They are not counted as rejected. */
+  alreadyImported: KnownRow[];
   errors: RowError[];
 }
 
@@ -68,6 +76,11 @@ export class InventoryApi {
     body.append('file', file);
     return this.http.post<ImportResult>('/api/imports', body);
   }
+}
+
+/** The server may have finished the request even though no answer of its own arrived. */
+export function isResponseLost(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && [0, 502, 504].includes(error.status);
 }
 
 export function describeFailure(error: unknown): string {

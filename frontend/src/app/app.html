@@ -1,32 +1,44 @@
 <header>
   <h1>Product inventory</h1>
-  <button matButton="filled" type="button" [disabled]="importing()" (click)="fileInput.click()">
+  <a href="samples/inventory-valid.xlsx" download>Download sample</a>
+  <button
+    #importButton
+    matButton="filled"
+    type="button"
+    [disabled]="importing()"
+    disabledInteractive
+    (click)="importing() || fileInput.click()"
+  >
     {{ importing() ? 'Importing…' : 'Import data' }}
   </button>
   <input #fileInput type="file" accept=".xlsx,.xls" hidden (change)="importFrom(fileInput)" />
 </header>
 
 <main>
-  @if (importFailure(); as failure) {
-    <p class="failure" role="alert">{{ failure }}</p>
-  }
-
-  <app-import-result [result]="importResult()" (dismissed)="importResult.set(null)" />
-
   <app-summary-card [summary]="shownSummary()" />
 
   @if (loadFailure(); as failure) {
     <div class="failure" role="alert">
       <span>{{ failure }}</span>
-      <button matButton="outlined" type="button" (click)="retry()">Retry</button>
+      <button matButton="outlined" type="button" (click)="retry(); importButton.focus()">
+        Retry
+      </button>
     </div>
   }
 
-  <p class="loading" role="status">{{ products.isLoading() ? 'Loading…' : '' }}</p>
+  <p class="loading" role="status">
+    {{ importing() ? 'Importing…' : products.isLoading() ? 'Loading…' : '' }}
+  </p>
 
   @if (!products.error() && shownPage(); as page) {
     @if (page.page.totalElements === 0) {
-      <p class="empty">No products yet. Import an Excel file to get started.</p>
+      <div class="empty">
+        <p>No products yet. Import an Excel file to get started.</p>
+        <p class="hint">
+          Its first sheet needs the columns Product SKU, Product Name, Category, Purchase Date, Unit
+          Price and Quantity.
+        </p>
+      </div>
     } @else {
       <section class="products">
         <div class="scroll" tabindex="0" role="region" aria-label="Products">
@@ -42,15 +54,15 @@
           >
             <ng-container matColumnDef="sku">
               <th mat-header-cell mat-sort-header *matHeaderCellDef>SKU</th>
-              <td mat-cell *matCellDef="let product">{{ product.sku }}</td>
+              <td mat-cell class="text" *matCellDef="let product">{{ product.sku }}</td>
             </ng-container>
             <ng-container matColumnDef="name">
               <th mat-header-cell mat-sort-header *matHeaderCellDef>Name</th>
-              <td mat-cell class="name" *matCellDef="let product">{{ product.name }}</td>
+              <td mat-cell class="text name" *matCellDef="let product">{{ product.name }}</td>
             </ng-container>
             <ng-container matColumnDef="category">
               <th mat-header-cell mat-sort-header *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let product">{{ product.category }}</td>
+              <td mat-cell class="text" *matCellDef="let product">{{ product.category }}</td>
             </ng-container>
             <ng-container matColumnDef="purchaseDate">
               <th mat-header-cell mat-sort-header *matHeaderCellDef>Purchase date</th>

@@ -21,7 +21,7 @@ describe('SummaryCard', () => {
       averageStockAgeDays: 141.6,
     });
 
-    expect(figures).toEqual(['1,200', '3,400 stock entries', '$1,234,567.80', '142 days']);
+    expect(figures).toEqual(['1,200', '3,400 stock entries', '$1,234,567.80', '141.6 days']);
   });
 
   it('uses the singular for one', async () => {
