@@ -12,11 +12,11 @@
     #importButton
     matButton="filled"
     type="button"
-    [disabled]="importing()"
+    [disabled]="state.importing()"
     disabledInteractive
-    (click)="importing() || chooseFile(importButton, fileInput)"
+    (click)="state.importing() || chooseFile(importButton, fileInput)"
   >
-    {{ importing() ? 'Importing…' : 'Import data' }}
+    {{ state.importing() ? 'Importing…' : 'Import data' }}
   </button>
   <input #fileInput type="file" accept=".xlsx,.xls" hidden (change)="importFrom(fileInput)" />
 </header>
@@ -28,22 +28,28 @@
     </p>
   }
 
-  <app-summary-card [summary]="shownSummary()" />
+  <app-summary-card [summary]="state.displayedSummary()" />
 
-  @if (loadFailure(); as failure) {
+  @if (state.loadFailure(); as failure) {
     <div class="failure" role="alert">
       <span>{{ failure }}</span>
-      <button matButton="outlined" type="button" (click)="retry(); importButton.focus()">
+      <button matButton="outlined" type="button" (click)="state.retry(); importButton.focus()">
         Retry
       </button>
     </div>
   }
 
   <p class="loading" role="status">
-    {{ importing() ? 'Importing…' : products.isLoading() && shownPage() ? 'Loading…' : '' }}
+    {{
+      state.importing()
+        ? 'Importing…'
+        : state.products.isLoading() && state.displayedPage()
+          ? 'Loading…'
+          : ''
+    }}
   </p>
 
-  @if (products.isLoading() && !shownPage()) {
+  @if (state.products.isLoading() && !state.displayedPage()) {
     <div class="empty" role="status">
       <p class="lead">Loading products…</p>
       @if (loadingSlowly()) {
@@ -52,9 +58,9 @@
     </div>
   }
 
-  @if (shownPage(); as page) {
+  @if (state.displayedPage(); as page) {
     @if (page.page.totalElements === 0 && !page.filtered) {
-      @if (!products.error()) {
+      @if (!state.products.error()) {
         <div class="empty">
           <p class="lead">No products yet. Import an Excel file to get started.</p>
           <p class="hint">
@@ -64,31 +70,31 @@
           <button
             matButton="filled"
             type="button"
-            [disabled]="importing()"
+            [disabled]="state.importing()"
             disabledInteractive
-            (click)="importing() || chooseFile(importButton, fileInput)"
+            (click)="state.importing() || chooseFile(importButton, fileInput)"
           >
-            {{ importing() ? 'Importing…' : 'Import data' }}
+            {{ state.importing() ? 'Importing…' : 'Import data' }}
           </button>
         </div>
       }
     } @else {
       <section class="products">
         <app-product-filters
-          [categories]="shownCategories() ?? []"
-          [filter]="filter()"
-          (filterChange)="changeFilter($event)"
+          [categories]="state.displayedCategories() ?? []"
+          [filter]="state.filter()"
+          (filterChange)="state.changeFilter($event)"
         />
         @if (page.page.totalElements === 0) {
-          @if (!products.error() && (filter().search || filter().category)) {
+          @if (!state.products.error() && (state.filter().search || state.filter().category)) {
             <p class="no-match" role="status">No products match these filters.</p>
           }
-        } @else if (!products.error()) {
+        } @else if (!state.products.error()) {
           <app-product-table
             [page]="page"
-            [query]="query()"
-            [loading]="products.isLoading()"
-            (queryChange)="query.set($event)"
+            [query]="state.query()"
+            [loading]="state.products.isLoading()"
+            (queryChange)="state.query.set($event)"
           />
         }
       </section>
@@ -96,4 +102,4 @@
   }
 </main>
 
-<app-file-drop [disabled]="importing()" (dropped)="importFile($event)" />
+<app-file-drop [disabled]="state.importing()" (dropped)="importFile($event)" />

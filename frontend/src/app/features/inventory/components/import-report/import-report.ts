@@ -2,7 +2,7 @@ import { DatePipe, DecimalPipe, formatNumber } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
-import { ImportResult } from '../inventory-api';
+import { ImportResult } from '../../models/inventory';
 
 const ROW_LIMIT = 200;
 

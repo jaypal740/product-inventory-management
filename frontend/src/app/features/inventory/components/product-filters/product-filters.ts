@@ -5,7 +5,7 @@ import { MatFormField } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatOption, MatSelect } from '@angular/material/select';
 import { debounceTime } from 'rxjs';
-import { ProductFilter } from '../inventory-api';
+import { ProductFilter } from '../../models/inventory';
 
 @Component({
   selector: 'app-product-filters',

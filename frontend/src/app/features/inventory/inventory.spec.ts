@@ -6,9 +6,9 @@ import {
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { App } from './app';
-import { ImportResult, InventorySummary, Product, ProductPage } from './inventory-api';
-import { settle } from './testing';
+import { Inventory } from './inventory';
+import { ImportResult, InventorySummary, Product, ProductPage } from './models/inventory';
+import { settle } from '../../testing';
 
 const widget: Product = {
   id: 1,
@@ -36,7 +36,7 @@ function pageOf(content: Product[], totalElements = content.length, number = 0):
 }
 
 describe('Dashboard', () => {
-  let fixture: ComponentFixture<App>;
+  let fixture: ComponentFixture<Inventory>;
   let http: HttpTestingController;
   let root: HTMLElement;
 
@@ -45,7 +45,7 @@ describe('Dashboard', () => {
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(App);
+    fixture = TestBed.createComponent(Inventory);
     root = fixture.nativeElement as HTMLElement;
     TestBed.tick();
   });
@@ -211,10 +211,11 @@ describe('Dashboard', () => {
     input.value = text;
     input.dispatchEvent(new Event('input'));
   };
-  const typingStops = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 260));
-    await settle();
-  };
+  const searchRequest = () =>
+    vi.waitFor(() => {
+      TestBed.tick();
+      return productsRequest();
+    });
 
   it('searches from the first page once typing stops', async () => {
     await load();
@@ -225,9 +226,7 @@ describe('Dashboard', () => {
     type('wi');
     type(' widget ');
     http.expectNone((r) => r.url === '/api/products');
-    await typingStops();
-
-    const request = productsRequest();
+    const request = await searchRequest();
     expect(request.request.params.get('search')).toBe('widget');
     expect(params(request).page).toBe('0');
     request.flush(pageOf([widget]));
@@ -261,15 +260,15 @@ describe('Dashboard', () => {
     expect(cleared.request.params.get('category')).toBe('');
     expect(text()).not.toContain('No products match');
     cleared.flush(pageOf([widget]));
-    await typingStops();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle();
     expect(text('tbody')).toContain('WID-1');
   });
 
   it('keeps the search when a request fails, so that it can be changed', async () => {
     await load();
     type('wid');
-    await typingStops();
-    productsRequest().flush('', { status: 502, statusText: 'Bad Gateway' });
+    (await searchRequest()).flush('', { status: 502, statusText: 'Bad Gateway' });
     await settle();
 
     expect(text('[role=alert]')).toContain('Could not load products.');
@@ -280,8 +279,7 @@ describe('Dashboard', () => {
   it('keeps the filters after an import that stored nothing', async () => {
     await load();
     type('wid');
-    await typingStops();
-    productsRequest().flush(pageOf([widget]));
+    (await searchRequest()).flush(pageOf([widget]));
     await settle();
 
     await choose(workbook);
@@ -320,6 +318,26 @@ describe('Dashboard', () => {
     upload.flush({ totalRows: 1, imported: 1, rejected: 0, alreadyImported: [], errors: [] });
     await settle();
     await load();
+  });
+
+  it('hides the drop target when a drag leaves without uploading', async () => {
+    await load();
+    drag('dragenter', []);
+    root.querySelector('app-file-drop div')!.dispatchEvent(new Event('dragleave'));
+    await settle();
+    expect(root.querySelector('app-file-drop div')).toBeNull();
+    http.expectNone('/api/imports');
+  });
+
+  it('keeps the table usable if categories fail to load', async () => {
+    productsRequest().flush(pageOf([widget]));
+    http
+      .expectOne('/api/products/categories')
+      .flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectOne('/api/products/summary').flush(summary);
+    await settle();
+    expect(text('[role=alert]')).toContain('Could not load the categories.');
+    expect(text('tbody')).toContain(widget.sku);
   });
 
   it('closes the samples menu when a workbook is dropped', async () => {
@@ -430,6 +448,17 @@ describe('Dashboard', () => {
 
     expect(open).toHaveBeenCalled();
     expect(input.accept).toBe('.xlsx,.xls');
+  });
+
+  it.each([
+    [new File(['text'], 'stock.csv'), 'not an .xlsx or .xls file'],
+    [new File([], 'stock.xlsx'), 'is empty'],
+    [new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'stock.xls'), '10 MB'],
+  ] as const)('rejects invalid selections before uploading (%s)', async (file, reason) => {
+    await load();
+    await choose(file);
+    http.expectNone('/api/imports');
+    expect(document.body.textContent).toContain(reason);
   });
 
   it('uploads the chosen file and blocks a second import meanwhile', async () => {
@@ -585,7 +614,7 @@ describe('Dashboard while the server starts', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
-    const fixture = TestBed.createComponent(App);
+    const fixture = TestBed.createComponent(Inventory);
     const root = fixture.nativeElement as HTMLElement;
     TestBed.tick();
     expect(root.textContent).toContain('Loading products…');

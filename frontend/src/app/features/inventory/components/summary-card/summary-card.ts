@@ -1,6 +1,6 @@
 import { CurrencyPipe, DecimalPipe, formatNumber } from '@angular/common';
 import { Component, computed, input } from '@angular/core';
-import { InventorySummary } from '../inventory-api';
+import { InventorySummary } from '../../models/inventory';
 
 @Component({
   selector: 'app-summary-card',

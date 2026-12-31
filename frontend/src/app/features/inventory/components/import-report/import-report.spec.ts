@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { ImportResult } from '../inventory-api';
+import { ImportResult } from '../../models/inventory';
 import { ImportReport } from './import-report';
 
 describe('ImportReport', () => {

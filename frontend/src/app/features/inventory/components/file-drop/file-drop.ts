@@ -56,10 +56,6 @@ export class FileDrop {
     const files = event.dataTransfer!.files;
     if (files.length !== 1) {
       this.snackBar.open('Drop one file at a time.', undefined, { duration: 6000 });
-    } else if (!/\.xlsx?$/i.test(files[0].name)) {
-      this.snackBar.open(`${files[0].name} is not an .xlsx or .xls file.`, undefined, {
-        duration: 6000,
-      });
     } else {
       this.dropped.emit(files[0]);
     }

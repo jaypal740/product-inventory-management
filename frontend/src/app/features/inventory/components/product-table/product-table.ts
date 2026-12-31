@@ -3,7 +3,7 @@ import { Component, input, model } from '@angular/core';
 import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
 import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
-import { ProductPage, ProductQuery, ProductSortField } from '../inventory-api';
+import { ProductPage, ProductQuery, ProductSortField } from '../../models/inventory';
 import { paginatorLabels } from './paginator-labels';
 
 @Component({

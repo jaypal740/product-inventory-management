@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { InventorySummary } from '../inventory-api';
+import { InventorySummary } from '../../models/inventory';
 import { SummaryCard } from './summary-card';
 
 describe('SummaryCard', () => {
