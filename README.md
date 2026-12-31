@@ -1,16 +1,20 @@
 # Product inventory
 
+[![CI](https://github.com/jaypal740/product-inventory-management/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jaypal740/product-inventory-management/actions/workflows/ci.yml)
+
 Import product stock from an Excel file and see it in a sortable, paged table with totals and stock age.
 
 Java 27, Spring Boot 4.2, Apache POI 6, PostgreSQL 18, Angular 22.
 
-![The inventory table with totals above it](docs/dashboard.png)
+![Inventory after importing the valid sample workbook](docs/dashboard.png)
 
-## Live demo
+The sample contains 32 products across 36 stock entries. Stock age changes daily.
 
-https://stock-import.onrender.com
+## Hosted demo
 
-The [Render deployment](render.yaml) is shared and has no login. Use sample data only. The first request after inactivity may take a minute. The hosted backend limits each workbook to 10,000 rows and 10 MB of uncompressed content. The demo uses a temporary database.
+The [hosted application](https://stock-import.onrender.com/) uses a shared database. If the API is unavailable, [run the demo locally](#run-with-docker-compose).
+
+Use sample data only. Anyone can view uploaded data. The first request after inactivity can take over a minute. If it times out, wait a moment and select **Retry**. The [Render configuration](render.yaml) limits each workbook to 10,000 rows and 10 MB of uncompressed content.
 
 ## Run with Docker Compose
 
@@ -62,8 +66,8 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 |---|---|
 | Product SKU, Product Name, Category | Required text. Maximum lengths are 64, 255 and 100 characters respectively. |
 | Purchase Date | `yyyy-MM-dd`, `dd/MM/yyyy`, `dd-MM-yyyy`, `dd-MMM-yyyy`, or an Excel date. From 1900 up to today. |
-| Unit Price | Zero or more, rounded to 2 decimals. Text such as `$1,200.50` also works. Other currencies are rejected. |
-| Quantity | Whole number, zero or more, without a currency symbol |
+| Unit Price | 0 to 9,999,999,999.99 USD inclusive. The importer checks the range before rounding to two decimal places. Text such as `$1,200.50` also works. |
+| Quantity | Whole number from 0 to 2,147,483,647 inclusive, without a currency symbol |
 
 **Duplicates.** SKU + Purchase Date is unique. If a file repeats a pair, the first valid row is kept and the others are rejected. A row that an earlier import stored is skipped, reported separately, and the stored values stay unchanged. The database enforces the rule too, so simultaneous uploads cannot store a pair twice.
 
@@ -102,6 +106,13 @@ Import logs include row counts and elapsed milliseconds. For a local timing chec
 Add SQL files under `backend/src/main/resources/db/migration` using `VyyyyMMddHHmmss__description.sql` with a UTC timestamp. Keep applied migrations unchanged. Flyway validates their checksums at startup. Make corrections in a new migration.
 
 For databases that previously applied `V1__create_product.sql`, stop the old backend and run [the one-time history update](backend/scripts/align_flyway_history.sql) against the inventory database before starting the new version. It checks the original checksum and updates only the version and script name. Skip this step for new databases.
+
+## Deploy on Render
+
+1. Check the [migration instructions](#database-migrations) before upgrading an existing database.
+2. Sync [render.yaml](render.yaml) with the Render Blueprint. Confirm that the static site's `/api/*` rewrite points to the deployed API and that `/inventory` rewrites to `/index.html`.
+3. Check `/actuator/health` on the backend for `UP`. On the frontend, confirm that `/api/products/summary` returns JSON and `/api/openapi` returns the API specification.
+4. Open `/inventory` directly, then refresh it. Both requests should load the dashboard.
 
 ## Tests
 
