@@ -26,8 +26,8 @@ class ProductServiceIT extends BasePostgresIT {
     private ProductService productService;
 
     @Test
-    @DisplayName("A failed insert rolls back the entire transaction")
-    void saveNewProducts__invalidQuantity__rollsBackAllRows() {
+    @DisplayName("An invalid quantity prevents the entire batch from being written")
+    void saveNewProducts__invalidQuantity__rejectsEntireBatch() {
         // GIVEN a valid entry followed by a negative quantity
         var date = LocalDate.of(2026, 6, 1);
         var validEntry = new ProductEntry(1, "SKU-1", "Name", "Category", date, BigDecimal.ONE, 1);
@@ -36,7 +36,7 @@ class ProductServiceIT extends BasePostgresIT {
         // WHEN both entries are saved in one transaction
         var failure = catchThrowable(() -> productService.saveNewProducts(List.of(validEntry, invalidEntry)));
 
-        // THEN validation rolls back the earlier insert
+        // THEN no part of the batch reaches the database
         assertThat(failure).isInstanceOf(ConstraintViolationException.class);
         assertThat(productRepository.count()).isZero();
     }

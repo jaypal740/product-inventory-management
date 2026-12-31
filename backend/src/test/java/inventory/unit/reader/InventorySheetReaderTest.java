@@ -128,6 +128,8 @@ class InventorySheetReaderTest {
     @ParameterizedTest
     @CsvSource({
             "2026-02-31, is not a valid date",
+            "2026-01-0101/01/2026, is not a valid date",
+            "01/01/202601-Jan-2026, is not a valid date",
             "04/13/2026, is not a valid date",
             "yesterday, is not a valid date",
             "03/04/26, is not a valid date",

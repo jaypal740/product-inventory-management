@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import inventory.dto.ImportResult;
 import inventory.dto.ImportResult.KnownRow;
@@ -14,12 +15,15 @@ import inventory.dto.RowError;
 import inventory.reader.Column;
 import inventory.reader.InventorySheetReader;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ImportService {
 
+    private static final Logger log = LoggerFactory.getLogger(ImportService.class);
     private static final String DUPLICATE_COLUMNS = Column.SKU.header + " + " + Column.PURCHASE_DATE.header;
 
     private final InventorySheetReader inventorySheetReader;
@@ -31,7 +35,8 @@ public class ImportService {
     }
 
     public ImportResult importWorkbook(InputStreamSource file) {
-        // Read before the transaction starts, so a slow file does not hold a database connection.
+        long startedAt = System.nanoTime();
+        // Parse before opening the database transaction.
         ParsedSheet parsedSheet = inventorySheetReader.read(file);
         List<RowError> errors = new ArrayList<>(parsedSheet.errors());
 
@@ -41,6 +46,9 @@ public class ImportService {
         errors.sort(Comparator.comparingInt(RowError::row));
         int importedCount = uniqueEntries.size() - alreadyImported.size();
         int rejectedCount = parsedSheet.totalRows() - uniqueEntries.size();
+        log.info("Workbook processed rows={} imported={} rejected={} existing={} durationMs={}",
+                parsedSheet.totalRows(), importedCount, rejectedCount, alreadyImported.size(),
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt));
         return new ImportResult(parsedSheet.totalRows(), importedCount, rejectedCount, alreadyImported, errors);
     }
 

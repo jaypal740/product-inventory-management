@@ -64,6 +64,8 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 
 ## API
 
+Open [Swagger UI](http://localhost:8080/api/swagger-ui/index.html) to try the endpoints or download the [OpenAPI specification](http://localhost:8080/api/openapi). To test an import, expand `POST /api/imports`, select **Try it out**, and choose a workbook from `frontend/public/samples/`. The upload writes to the inventory. Repeating the same file lists existing purchases under `alreadyImported`.
+
 | Endpoint | |
 |---|---|
 | `POST /api/imports` | Multipart upload, field `file` |
@@ -71,7 +73,13 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 | `GET /api/products/categories` | Category names for the filter |
 | `GET /api/products/summary` | The three totals |
 
-Rejected requests return `application/problem+json` with the reason in `detail`.
+Rejected requests return `application/problem+json` with the reason in `detail`. A readable workbook with invalid rows returns HTTP 200. Check `rejected` and `errors` for row-level feedback.
+
+### Import behavior
+
+The reader opens one workbook at a time per application instance to limit memory use. Parsing finishes before the write transaction starts. The Spring Data repository submits the validated purchases in one PostgreSQL statement. It processes keys in a consistent order and uses `ON CONFLICT DO NOTHING` to keep existing purchases unchanged. Unrelated purchases can commit independently.
+
+Import logs include row counts and elapsed milliseconds. For a local timing check, start with new SKU and purchase date pairs, then repeat the same workbook to measure duplicate handling separately.
 
 ## Database migrations
 

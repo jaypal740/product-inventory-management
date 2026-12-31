@@ -47,11 +47,11 @@ class CellReader {
      */
     private static final Pattern FOREIGN_CURRENCY = Pattern.compile("[\\p{Sc}&&[^$]]|\\[\\$(?!US|\\$|-)");
 
-    private static final DateTimeFormatter DATE = new DateTimeFormatterBuilder()
-            .parseCaseInsensitive()
-            .appendPattern("[uuuu-MM-dd][d/M/uuuu][d-M-uuuu][d-MMM-uuuu]")
-            .toFormatter(Locale.ENGLISH)
-            .withResolverStyle(ResolverStyle.STRICT);
+    private static final List<DateTimeFormatter> DATE_FORMATS = List.of(
+            DateTimeFormatter.ISO_LOCAL_DATE,
+            dateFormat("d/M/uuuu"),
+            dateFormat("d-M-uuuu"),
+            dateFormat("d-MMM-uuuu"));
 
     private final FormulaEvaluator formulaEvaluator;
     private final DataFormatter dataFormatter = new DataFormatter(Locale.US);
@@ -159,6 +159,14 @@ class CellReader {
         }
     }
 
+    private static DateTimeFormatter dateFormat(String pattern) {
+        return new DateTimeFormatterBuilder()
+                .parseCaseInsensitive()
+                .appendPattern(pattern)
+                .toFormatter(Locale.ENGLISH)
+                .withResolverStyle(ResolverStyle.STRICT);
+    }
+
     private LocalDate readDate(Cell cell) throws InvalidCellException {
         CellValue value = requireCellValue(cell);
         if (value.getCellType() == CellType.NUMERIC) {
@@ -172,13 +180,15 @@ class CellReader {
         }
 
         String text = asText(cell, value);
-        try {
-            return LocalDate.parse(text, DATE);
-        } catch (DateTimeParseException e) {
-            throw new InvalidCellException(
-                    "'%s' is not a valid date. Use yyyy-MM-dd, dd/MM/yyyy, dd-MM-yyyy or dd-MMM-yyyy"
-                            .formatted(text), e);
+        for (var format : DATE_FORMATS) {
+            try {
+                return LocalDate.parse(text, format);
+            } catch (DateTimeParseException ignored) {
+                // Each format must consume the entire cell.
+            }
         }
+        throw new InvalidCellException(
+                "'%s' is not a valid date. Use yyyy-MM-dd, dd/MM/yyyy, dd-MM-yyyy or dd-MMM-yyyy".formatted(text));
     }
 
     private BigDecimal readNumber(Cell cell, Pattern format) throws InvalidCellException {

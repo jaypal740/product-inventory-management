@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import inventory.dto.ImportResult;
@@ -56,6 +57,28 @@ class ImportServiceIT extends BasePostgresIT {
             assertThat(importedCount).isEqualTo(productCount);
         }
         assertThat(productRepository.count()).isEqualTo(productCount);
+    }
+
+    @Test
+    @DisplayName("Unrelated purchases can commit while another import is still open")
+    void importWorkbook__unrelatedPurchases__commitsIndependently() {
+        // GIVEN separate workbooks and a writer that keeps its transaction open
+        var first = withRows(row("A", "Cable", "USB", "2026-06-01", 1, 1));
+        var second = withRows(row("B", "Mouse", "Input", "2026-06-01", 2, 2));
+
+        // WHEN the second upload runs before the first transaction completes
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            transactionTemplate.executeWithoutResult(status -> {
+                importService.importWorkbook(first);
+                var pending = executor.submit(() -> importService.importWorkbook(second));
+
+                // THEN it commits independently and survives rollback of the first import
+                assertThat(pending).succeedsWithin(5, TimeUnit.SECONDS)
+                        .satisfies(result -> assertThat(result.imported()).isOne());
+                status.setRollbackOnly();
+            });
+        }
+        assertThat(productRepository.findAll()).extracting(product -> product.getSku()).containsExactly("B");
     }
 
     @Test

@@ -3,7 +3,6 @@ package inventory.service;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -15,6 +14,9 @@ import inventory.entity.Product;
 import inventory.exception.InvalidProductQueryException;
 import inventory.repository.ProductRepository;
 
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Validator;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(readOnly = true)
 public class ProductService {
 
     private static final String STOCK_AGE_DAYS = "stockAgeDays";
@@ -32,10 +35,12 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final Clock clock;
+    private final Validator validator;
 
-    ProductService(ProductRepository productRepository, Clock clock) {
+    ProductService(ProductRepository productRepository, Clock clock, Validator validator) {
         this.productRepository = productRepository;
         this.clock = clock;
+        this.validator = validator;
     }
 
     @Transactional
@@ -44,23 +49,26 @@ public class ProductService {
             return List.of();
         }
 
-        // Serialize the duplicate check and insert while allowing inventory reads.
-        productRepository.lockForImport();
-        var productSkus = entries.stream().map(ProductEntry::sku).distinct().toList();
-        var seenKeys = new HashSet<>(productRepository.findBySkuIn(productSkus));
-        List<KnownRow> duplicates = new ArrayList<>();
-        List<Product> newProducts = new ArrayList<>();
-
+        List<Product> products = new ArrayList<>(entries.size());
         for (ProductEntry entry : entries) {
-            if (!seenKeys.add(entry.key())) {
-                duplicates.add(new KnownRow(entry.row(), entry.sku(), entry.purchaseDate()));
-            } else {
-                newProducts.add(new Product(entry.sku(), entry.name(), entry.category(),
-                        entry.purchaseDate(), entry.unitPrice(), entry.quantity()));
+            var product = new Product(entry.sku(), entry.name(), entry.category(),
+                    entry.purchaseDate(), entry.unitPrice(), entry.quantity());
+            var violations = validator.validate(product);
+            if (!violations.isEmpty()) {
+                throw new ConstraintViolationException(violations);
             }
+            products.add(product);
         }
 
-        productRepository.saveAll(newProducts);
+        Set<Integer> inserted = productRepository.insertNewPurchases(products);
+
+        List<KnownRow> duplicates = new ArrayList<>();
+        for (int index = 0; index < entries.size(); index++) {
+            if (!inserted.contains(index)) {
+                var entry = entries.get(index);
+                duplicates.add(new KnownRow(entry.row(), entry.sku(), entry.purchaseDate()));
+            }
+        }
         return duplicates;
     }
 

@@ -12,6 +12,8 @@ import inventory.exception.InvalidProductQueryException;
 import inventory.repository.ProductRepository;
 import inventory.service.ProductService;
 
+import jakarta.validation.Validator;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,11 +32,14 @@ class ProductServiceTest {
     @Mock
     private Clock clock;
 
+    @Mock
+    private Validator validator;
+
     @InjectMocks
     private ProductService productService;
 
     @Test
-    @DisplayName("An empty import never locks the product table")
+    @DisplayName("An empty import skips the database")
     void saveNewProducts__emptyInput__skipsRepository() {
         // GIVEN an empty purchase list
         List<ProductEntry> entries = List.of();
