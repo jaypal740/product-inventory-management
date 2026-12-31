@@ -31,6 +31,8 @@ import org.apache.poi.ss.usermodel.Workbook;
  */
 class CellReader {
 
+    private static final String EMPTY_CELL = "is empty";
+    private static final int QUANTITY_ROUNDING_SCALE = 9;
     private static final BigDecimal MAX_PRICE = BigDecimal.TEN.pow(Product.PRICE_PRECISION)
             .subtract(BigDecimal.ONE).movePointLeft(Product.PRICE_SCALE);
     private static final BigDecimal MAX_QUANTITY = BigDecimal.valueOf(Integer.MAX_VALUE);
@@ -74,7 +76,7 @@ class CellReader {
     LocalDate readPurchaseDate(Cell cell, LocalDate today) throws InvalidCellException {
         LocalDate date = readDate(cell);
         if (date.isBefore(EARLIEST_DATE)) {
-            throw new InvalidCellException("%s is before 1900".formatted(date));
+            throw new InvalidCellException("%s is before %d".formatted(date, EARLIEST_DATE.getYear()));
         }
         if (date.isAfter(today)) {
             throw new InvalidCellException("%s is in the future".formatted(date));
@@ -102,7 +104,9 @@ class CellReader {
 
     int readQuantity(Cell cell) throws InvalidCellException {
         // Formula results carry floating point noise such as 2.9999999999999996.
-        BigDecimal quantity = readNumber(cell, NUMBER).setScale(9, RoundingMode.HALF_UP).stripTrailingZeros();
+        BigDecimal quantity = readNumber(cell, NUMBER)
+                .setScale(QUANTITY_ROUNDING_SCALE, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
         if (quantity.scale() > 0) {
             throw new InvalidCellException("must be a whole number, found %s".formatted(quantity.toPlainString()));
         }
@@ -212,7 +216,7 @@ class CellReader {
 
     private CellValue requireCellValue(Cell cell) throws InvalidCellException {
         if (cell == null || cell.getCellType() == CellType.BLANK) {
-            throw new InvalidCellException("is empty");
+            throw new InvalidCellException(EMPTY_CELL);
         }
         boolean isFormula = cell.getCellType() == CellType.FORMULA;
         CellValue value = evaluate(cell);
@@ -226,7 +230,7 @@ class CellReader {
         }
         if (isBlank(value)) {
             throw new InvalidCellException(
-                    isFormula ? "%s: formula returns nothing".formatted(cell.getAddress()) : "is empty");
+                    isFormula ? "%s: formula returns nothing".formatted(cell.getAddress()) : EMPTY_CELL);
         }
         if (value.getCellType() == CellType.NUMERIC && !Double.isFinite(value.getNumberValue())) {
             throw new InvalidCellException("%s: cell cannot be read".formatted(cell.getAddress()));

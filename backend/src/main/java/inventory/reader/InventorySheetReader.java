@@ -34,7 +34,8 @@ import org.springframework.stereotype.Component;
 public class InventorySheetReader {
 
     private static final long UNZIPPED_BYTES_PER_ROW = 1_000;
-    private static final long MIN_UNZIPPED_LIMIT = 10_000_000;
+    private static final long BYTES_PER_MB = 1_000_000;
+    private static final long MIN_UNZIPPED_LIMIT = 10 * BYTES_PER_MB;
     private static final String UNREADABLE = "The file is not a readable Excel workbook (.xlsx or .xls)";
 
     private final Clock clock;
@@ -74,7 +75,7 @@ public class InventorySheetReader {
                     if (uncompressedBytes > maxUncompressedBytes) {
                         throw new InvalidFileException(
                                 "The workbook holds more than %d MB of content. Remove pictures or import fewer rows"
-                                        .formatted(maxUncompressedBytes / 1_000_000));
+                                        .formatted(maxUncompressedBytes / BYTES_PER_MB));
                     }
                 }
             }
