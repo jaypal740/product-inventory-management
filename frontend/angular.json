@@ -74,6 +74,7 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
+            "coverageExclude": ["src/**/*.testing.ts", "src/app/testing.ts"],
             "coverageThresholds": { "lines": 95, "branches": 95, "functions": 95, "statements": 95 }
           }
         }

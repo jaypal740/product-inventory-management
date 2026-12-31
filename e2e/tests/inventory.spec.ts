@@ -34,7 +34,7 @@ test('starts empty and explains what to import', async ({ page }) => {
   await expectAccessible(page);
 });
 
-test('offers a sample that can be imported as it is', async ({ page }) => {
+test('offers a sample that can be imported as it is', async ({ page }, testInfo) => {
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Sample files' }).click();
   // Material opens menus at the end of the body, outside the page's landmarks.
@@ -42,7 +42,10 @@ test('offers a sample that can be imported as it is', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Valid rows' }).click();
   const download = await downloading;
 
-  await importFile(page, await download.path());
+  expect(download.suggestedFilename()).toBe('inventory-valid.xlsx');
+  const workbook = testInfo.outputPath(download.suggestedFilename());
+  await download.saveAs(workbook);
+  await importFile(page, workbook);
 
   await expect(page.getByText('36 rows imported')).toBeVisible();
   await expect(dialog(page)).toHaveCount(0);
@@ -163,6 +166,28 @@ test('imports a dropped file', async ({ page }) => {
 
   await expect(target).toHaveCount(0);
   await expect(dialog(page)).toContainText('All 36 rows are already in the inventory');
+});
+
+test('restores pages from history and refreshes a shared link', async ({ page }) => {
+  const first = await firstRow(page).innerText();
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/products') requests.push(request.url());
+  });
+
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page).toHaveURL(/\/inventory\?page=2$/);
+  await expect(firstRow(page)).not.toHaveText(first, { useInnerText: true });
+  const second = await firstRow(page).innerText();
+  await page.goBack();
+  await expect(firstRow(page)).toHaveText(first, { useInnerText: true });
+  await page.goForward();
+  await expect(firstRow(page)).toHaveText(second, { useInnerText: true });
+  expect(requests).toHaveLength(1);
+
+  await page.reload();
+  await expect(firstRow(page)).toHaveText(second, { useInnerText: true });
+  expect(requests).toHaveLength(2);
 });
 
 test('recovers when the server comes back', async ({ page }) => {

@@ -135,6 +135,8 @@ npm run build
 
 Use `npm run format` to apply Prettier and `npm test` for watch mode. CI requires at least 95% coverage for lines, branches, functions and statements.
 
+Vitest runs unit tests and Angular component tests. The inventory suites cover browsing, uploads, loading and error recovery separately. Angular's HTTP testing controller checks the requests without a running API. To focus on uploads, run `npm test -- --include="**/inventory-upload.spec.ts" --watch=false`.
+
 ### Browser tests
 
 Playwright imports workbooks into an empty database. Use a separate Compose project on port 8090. From the repository root in a POSIX shell, run the following commands. The last command removes the test database.
