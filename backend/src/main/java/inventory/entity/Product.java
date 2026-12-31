@@ -11,11 +11,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
-import org.hibernate.annotations.Immutable;
-
-/**
- * Read-only inventory entry. Workbook imports insert rows through JDBC.
- */
 @Entity
 @Table(
         name = "product",
@@ -24,7 +19,6 @@ import org.hibernate.annotations.Immutable;
                 columnNames = {"sku", "purchase_date"}
         )
 )
-@Immutable
 public class Product {
 
     @Id
@@ -51,6 +45,16 @@ public class Product {
     private int quantity;
 
     protected Product() {
+    }
+
+    public Product(String sku, String name, String category, LocalDate purchaseDate,
+                   BigDecimal unitPrice, int quantity) {
+        this.sku = sku;
+        this.name = name;
+        this.category = category;
+        this.purchaseDate = purchaseDate;
+        this.unitPrice = unitPrice;
+        this.quantity = quantity;
     }
 
     public Long getId() {

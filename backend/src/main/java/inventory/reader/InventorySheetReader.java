@@ -48,12 +48,12 @@ public class InventorySheetReader {
      * Reads one workbook at a time to limit peak memory usage.
      */
     public synchronized ParsedSheet read(InputStreamSource file) {
-        requireModestSize(file);
-        try (InputStream content = file.getInputStream(); Workbook workbook = open(content)) {
+        validateUncompressedSize(file);
+        try (InputStream content = file.getInputStream(); Workbook workbook = openWorkbook(content)) {
             if (workbook.getNumberOfSheets() == 0) {
                 throw new InvalidFileException("The workbook has no sheets");
             }
-            return parse(workbook.getSheetAt(0), new CellReader(workbook));
+            return parseSheet(workbook.getSheetAt(0), new CellReader(workbook));
         } catch (IOException e) {
             throw new InvalidFileException("The file could not be read", e);
         }
@@ -62,18 +62,18 @@ public class InventorySheetReader {
     /**
      * An .xlsx is a zip file, so a small upload can expand to far more than fits in memory.
      */
-    private void requireModestSize(InputStreamSource file) {
-        long limit = Math.max(MIN_UNZIPPED_LIMIT, maxRows * UNZIPPED_BYTES_PER_ROW);
-        long unzipped = 0;
+    private void validateUncompressedSize(InputStreamSource file) {
+        long maxUncompressedBytes = Math.max(MIN_UNZIPPED_LIMIT, maxRows * UNZIPPED_BYTES_PER_ROW);
+        long uncompressedBytes = 0;
         try (var zip = new ZipInputStream(file.getInputStream())) {
             while (zip.getNextEntry() != null) {
                 var buffer = new byte[8192];
-                for (int read = zip.read(buffer); read != -1; read = zip.read(buffer)) {
-                    unzipped += read;
-                    if (unzipped > limit) {
+                for (int bytesRead = zip.read(buffer); bytesRead != -1; bytesRead = zip.read(buffer)) {
+                    uncompressedBytes += bytesRead;
+                    if (uncompressedBytes > maxUncompressedBytes) {
                         throw new InvalidFileException(
                                 "The workbook holds more than %d MB of content. Remove pictures or import fewer rows"
-                                        .formatted(limit / 1_000_000));
+                                        .formatted(maxUncompressedBytes / 1_000_000));
                     }
                 }
             }
@@ -82,7 +82,7 @@ public class InventorySheetReader {
         }
     }
 
-    private static Workbook open(InputStream file) {
+    private static Workbook openWorkbook(InputStream file) {
         try {
             return WorkbookFactory.create(file);
         } catch (EncryptedDocumentException e) {
@@ -93,37 +93,37 @@ public class InventorySheetReader {
         }
     }
 
-    private ParsedSheet parse(Sheet sheet, CellReader cells) {
+    private ParsedSheet parseSheet(Sheet sheet, CellReader cellReader) {
         LocalDate today = LocalDate.now(clock);
-        Map<Column, Integer> positions = null;
+        Map<Column, Integer> columnIndexes = null;
         int totalRows = 0;
         List<ProductEntry> entries = new ArrayList<>();
         List<RowError> errors = new ArrayList<>();
 
         for (Row row : sheet) {
-            if (positions == null) {
-                if (!isBlank(row, cells)) {
-                    positions = findColumns(row, cells);
+            if (columnIndexes == null) {
+                if (!isBlank(row, cellReader)) {
+                    columnIndexes = mapHeaderColumns(row, cellReader);
                 }
                 continue;
             }
-            if (positions.values().stream().allMatch(position -> cells.isBlank(row.getCell(position)))) {
+            if (columnIndexes.values().stream().allMatch(position -> cellReader.isBlank(row.getCell(position)))) {
                 continue;
             }
             if (++totalRows > maxRows) {
                 throw new InvalidFileException(
                         "The workbook is too large. Import at most %,d rows at a time".formatted(maxRows));
             }
-            var parser = new RowParser(row, positions, cells);
-            ProductEntry entry = parser.parse(today);
-            if (parser.errors.isEmpty()) {
+            var rowParser = new RowParser(row, columnIndexes, cellReader);
+            ProductEntry entry = rowParser.parse(today);
+            if (rowParser.errors.isEmpty()) {
                 entries.add(entry);
             } else {
-                errors.addAll(parser.errors);
+                errors.addAll(rowParser.errors);
             }
         }
 
-        if (positions == null) {
+        if (columnIndexes == null) {
             throw new InvalidFileException("The first sheet is empty");
         }
         if (totalRows == 0) {
@@ -132,66 +132,67 @@ public class InventorySheetReader {
         return new ParsedSheet(totalRows, entries, errors);
     }
 
-    private static boolean isBlank(Row row, CellReader cells) {
+    private static boolean isBlank(Row row, CellReader cellReader) {
         for (Cell cell : row) {
-            if (!cells.isBlank(cell)) {
+            if (!cellReader.isBlank(cell)) {
                 return false;
             }
         }
         return true;
     }
 
-    private static Map<Column, Integer> findColumns(Row header, CellReader cells) {
-        Map<Column, Integer> positions = new EnumMap<>(Column.class);
+    private static Map<Column, Integer> mapHeaderColumns(Row header, CellReader cellReader) {
+        Map<Column, Integer> columnIndexes = new EnumMap<>(Column.class);
         for (Cell cell : header) {
-            String text = cells.displayed(cell);
+            String text = cellReader.getDisplayedText(cell);
             for (Column column : Column.values()) {
-                if (column.matches(text) && positions.put(column, cell.getColumnIndex()) != null) {
+                if (column.matches(text) && columnIndexes.put(column, cell.getColumnIndex()) != null) {
                     throw new InvalidFileException("Column '%s' appears more than once".formatted(column.header));
                 }
             }
         }
-        String missing = Arrays.stream(Column.values())
-                .filter(column -> !positions.containsKey(column))
+        String missingHeaders = Arrays.stream(Column.values())
+                .filter(column -> !columnIndexes.containsKey(column))
                 .map(column -> column.header)
                 .collect(Collectors.joining(", "));
-        if (!missing.isEmpty()) {
-            throw new InvalidFileException("Missing columns in row %d: %s".formatted(header.getRowNum() + 1, missing));
+        if (!missingHeaders.isEmpty()) {
+            throw new InvalidFileException("Missing columns in row %d: %s"
+                    .formatted(header.getRowNum() + 1, missingHeaders));
         }
-        return positions;
+        return columnIndexes;
     }
 
     private static class RowParser {
 
         private final Row row;
-        private final Map<Column, Integer> positions;
-        private final CellReader cells;
+        private final Map<Column, Integer> columnIndexes;
+        private final CellReader cellReader;
         private final List<RowError> errors = new ArrayList<>();
 
-        RowParser(Row row, Map<Column, Integer> positions, CellReader cells) {
+        RowParser(Row row, Map<Column, Integer> columnIndexes, CellReader cellReader) {
             this.row = row;
-            this.positions = positions;
-            this.cells = cells;
+            this.columnIndexes = columnIndexes;
+            this.cellReader = cellReader;
         }
 
         /**
          * Every column is read even after a failure, so the user sees all problems of a row at once.
          */
         ProductEntry parse(LocalDate today) {
-            String sku = read(Column.SKU, cell -> cells.text(cell, 64));
-            String name = read(Column.NAME, cell -> cells.text(cell, 255));
-            String category = read(Column.CATEGORY, cell -> cells.text(cell, 100));
-            LocalDate purchaseDate = read(Column.PURCHASE_DATE, cell -> cells.pastDate(cell, today));
-            BigDecimal unitPrice = read(Column.UNIT_PRICE, cells::price);
-            Integer quantity = read(Column.QUANTITY, cells::quantity);
+            String sku = readCell(Column.SKU, cell -> cellReader.readText(cell, 64));
+            String name = readCell(Column.NAME, cell -> cellReader.readText(cell, 255));
+            String category = readCell(Column.CATEGORY, cell -> cellReader.readText(cell, 100));
+            LocalDate purchaseDate = readCell(Column.PURCHASE_DATE, cell -> cellReader.readPurchaseDate(cell, today));
+            BigDecimal unitPrice = readCell(Column.UNIT_PRICE, cellReader::readUnitPrice);
+            Integer quantity = readCell(Column.QUANTITY, cellReader::readQuantity);
             return errors.isEmpty()
                     ? new ProductEntry(row.getRowNum() + 1, sku, name, category, purchaseDate, unitPrice, quantity)
                     : null;
         }
 
-        private <T> T read(Column column, CellParser<T> parser) {
+        private <T> T readCell(Column column, CellParser<T> cellParser) {
             try {
-                return parser.parse(row.getCell(positions.get(column)));
+                return cellParser.parse(row.getCell(columnIndexes.get(column)));
             } catch (InvalidCellException e) {
                 errors.add(new RowError(row.getRowNum() + 1, column.header, e.getMessage()));
                 return null;

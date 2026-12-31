@@ -36,12 +36,13 @@ import org.springframework.core.io.InputStreamSource;
 
 class InventorySheetReaderTest {
 
-    private final InventorySheetReader reader =
+    private final InventorySheetReader inventorySheetReader =
             new InventorySheetReader(Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC), 50_000);
 
     @Test
     void readsAValidRow() {
-        var sheet = reader.read(withRows(row(" LAP-001 ", "ThinkPad", "Laptops", "2026-01-31", 1299.5, 4)));
+        var sheet = inventorySheetReader.read(withRows(
+                row(" LAP-001", "ThinkPad", "Laptops", "2026-01-31", 1299.5, 4)));
 
         assertThat(sheet.errors()).isEmpty();
         assertThat(sheet.entries()).containsExactly(new ProductEntry(
@@ -50,14 +51,15 @@ class InventorySheetReaderTest {
 
     @Test
     void readsLegacyXlsFiles() {
-        var sheet = reader.read(sheet(new HSSFWorkbook(), HEADERS, row("A", "B", "C", "2026-01-31", 1, 1)));
+        var sheet = inventorySheetReader.read(sheet(new HSSFWorkbook(), HEADERS,
+                row("A", "B", "C", "2026-01-31", 1, 1)));
 
         assertThat(sheet.entries()).hasSize(1);
     }
 
     @Test
     void acceptsHeadersInAnyOrderAndCase() {
-        var sheet = reader.read(sheet(new XSSFWorkbook(),
+        var sheet = inventorySheetReader.read(sheet(new XSSFWorkbook(),
                 row("QUANTITY", "unit  price", "Notes", "Purchase Date", "Category", "Product Name", " product sku "),
                 row(7, 2.5, "ignored", "2026-01-31", "Cables", "HDMI", "CAB-1")));
 
@@ -132,7 +134,7 @@ class InventorySheetReaderTest {
             "\"£\"#,##0.00|£1,200.00",
             "[$CHF-807] #,##0.00|CHF 1,200.00"})
     void rejectsPricesFormattedInAnotherCurrency(String format, String shown) throws Exception {
-        var sheet = reader.read(priceWithFormat(format));
+        var sheet = inventorySheetReader.read(priceWithFormat(format));
 
         assertThat(sheet.errors())
                 .containsExactly(new RowError(2, "Unit Price", "must be in US dollars, found " + shown));
@@ -143,7 +145,7 @@ class InventorySheetReaderTest {
             "General", "#,##0.00", "$#,##0.00", "[$$-409]#,##0.00", "[$-409]#,##0.00", "[$USD] #,##0.00",
             "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)"})
     void acceptsPricesFormattedInDollarsOrWithoutCurrency(String format) throws Exception {
-        assertThat(reader.read(priceWithFormat(format)).entries()).singleElement()
+        assertThat(inventorySheetReader.read(priceWithFormat(format)).entries()).singleElement()
                 .satisfies(entry -> assertThat(entry.unitPrice()).isEqualTo("1200.00"));
     }
 
@@ -207,7 +209,7 @@ class InventorySheetReaderTest {
 
     @Test
     void ignoresInvisibleDifferencesInText() {
-        var sheet = reader.read(withRows(
+        var sheet = inventorySheetReader.read(withRows(
                 row("A-1\u00a0", "Mouse\nblack", "Input", "\u00a02026-01-31", "12\u00a0", 1),
                 row("A-2", "\u00a0", "Input", "2026-01-31", 1, 1)));
 
@@ -229,7 +231,7 @@ class InventorySheetReaderTest {
 
     @Test
     void acceptsNonBreakingSpacesInHeaders() {
-        var sheet = reader.read(sheet(new XSSFWorkbook(),
+        var sheet = inventorySheetReader.read(sheet(new XSSFWorkbook(),
                 row("Product\u00a0SKU", "Product Name\u00a0", "Category", "Purchase Date", "Unit Price", "Quantity"),
                 row("A", "B", "C", "2026-01-31", 1, 1)));
 
@@ -245,7 +247,7 @@ class InventorySheetReaderTest {
             workbook.getSheetAt(0).getRow(1).getCell(0).setCellStyle(text);
             workbook.write(out);
 
-            assertThat(reader.read(new ByteArrayResource(out.toByteArray())).entries().getFirst().sku())
+            assertThat(inventorySheetReader.read(new ByteArrayResource(out.toByteArray())).entries().getFirst().sku())
                     .isEqualTo("4006381333931");
         }
     }
@@ -257,7 +259,7 @@ class InventorySheetReaderTest {
             workbook.getSheetAt(0).getRow(1).getCell(3).setCellFormula("Z50");
             workbook.write(out);
 
-            assertThat(reader.read(new ByteArrayResource(out.toByteArray())).errors())
+            assertThat(inventorySheetReader.read(new ByteArrayResource(out.toByteArray())).errors())
                     .containsExactly(new RowError(2, "Purchase Date", "0 is not a date"));
         }
     }
@@ -271,7 +273,7 @@ class InventorySheetReaderTest {
             workbook.getCTWorkbook().getWorkbookPr().setDate1904(true);
             workbook.write(out);
 
-            var sheet = reader.read(new ByteArrayResource(out.toByteArray()));
+            var sheet = inventorySheetReader.read(new ByteArrayResource(out.toByteArray()));
             assertThat(sheet.entries()).hasSize(1);
             assertThat(sheet.errors()).containsExactly(new RowError(2, "Quantity",
                     "F2: formulas cannot be evaluated in a workbook that uses the 1904 date system"));
@@ -299,7 +301,7 @@ class InventorySheetReaderTest {
     void skipsRowsWhoseFormulasAllReturnNothing() {
         Object[] template = new Object[6];
         Arrays.fill(template, "=IF(Z9=\"\",\"\",Z9)");
-        var sheet = reader.read(withRows(
+        var sheet = inventorySheetReader.read(withRows(
                 row("A", "B", "C", "2026-01-31", 1, 1), template, row(null, null, null, null, null, "=IF(A4=\"\",\"\",1)")));
 
         assertThat(sheet.totalRows()).isEqualTo(1);
@@ -333,7 +335,7 @@ class InventorySheetReaderTest {
 
     @Test
     void reportsEveryProblemInARow() {
-        var sheet = reader.read(withRows(
+        var sheet = inventorySheetReader.read(withRows(
                 row(null, "Mouse", "  ", "2026-01-31", "abc", 1.5),
                 row("OK-1", "Mouse", "Input", "2026-01-31", 10, 1)));
 
@@ -345,7 +347,7 @@ class InventorySheetReaderTest {
 
     @Test
     void skipsBlankRowsButKeepsExcelRowNumbers() {
-        var sheet = reader.read(withRows(
+        var sheet = inventorySheetReader.read(withRows(
                 row(null, " ", null, null, null, null),
                 row("OK-1", "Mouse", "Input", "2026-01-31", 10, 1)));
 
@@ -393,18 +395,19 @@ class InventorySheetReaderTest {
     }
 
     private ProductEntry readSingle(Object sku, Object date, Object price, Object quantity) {
-        var sheet = reader.read(withRows(row(sku, "Name", "Category", date, price, quantity)));
+        var sheet = inventorySheetReader.read(withRows(row(sku, "Name", "Category", date, price, quantity)));
         assertThat(sheet.errors()).isEmpty();
         return sheet.entries().getFirst();
     }
 
     private RowError errorFor(Object sku, Object date, Object price, Object quantity) {
-        var sheet = reader.read(withRows(row(sku, "Name", "Category", date, price, quantity)));
+        var sheet = inventorySheetReader.read(withRows(row(sku, "Name", "Category", date, price, quantity)));
         assertThat(sheet.errors()).hasSize(1);
         return sheet.errors().getFirst();
     }
 
     private void assertRejected(InputStreamSource file, String message) {
-        assertThatThrownBy(() -> reader.read(file)).isInstanceOf(InvalidFileException.class).hasMessage(message);
+        assertThatThrownBy(() -> inventorySheetReader.read(file))
+                .isInstanceOf(InvalidFileException.class).hasMessage(message);
     }
 }

@@ -18,19 +18,19 @@ class UploadExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(UploadExceptionHandler.class);
 
     @ExceptionHandler
-    ProblemDetail invalidFile(InvalidFileException e) {
+    ProblemDetail handleInvalidFile(InvalidFileException e) {
         log.info("Rejected upload: {}", e.getMessage(), e.getCause());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler
-    ProblemDetail notMultipart(MultipartException e) {
+    ProblemDetail handleMultipartError(MultipartException e) {
         return ProblemDetail.forStatusAndDetail(
                 HttpStatus.BAD_REQUEST, "Send the workbook as multipart/form-data in the field 'file'");
     }
 
     @ExceptionHandler
-    ProblemDetail tooLarge(MaxUploadSizeExceededException e) {
+    ProblemDetail handleOversizedUpload(MaxUploadSizeExceededException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, "The file is larger than 10 MB");
     }
 }

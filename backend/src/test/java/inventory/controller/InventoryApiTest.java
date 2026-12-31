@@ -3,6 +3,7 @@ package inventory.controller;
 import static inventory.reader.Workbooks.row;
 import static inventory.reader.Workbooks.withRows;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
@@ -12,15 +13,22 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 
 import inventory.dto.ImportResult;
+import inventory.dto.ProductEntry;
+import inventory.repository.ProductRepository;
 import inventory.service.ImportService;
+import inventory.service.ProductService;
+
+import jakarta.persistence.EntityManager;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,7 +43,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.InputStreamSource;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -63,17 +71,21 @@ class InventoryApiTest {
     }
 
     @Autowired
-    private MockMvc mvc;
+    private MockMvc mockMvc;
     @Autowired
-    private ImportService imports;
+    private ImportService importService;
     @Autowired
-    private JdbcTemplate jdbc;
+    private EntityManager entityManager;
     @Autowired
-    private TransactionTemplate transactions;
+    private ProductRepository productRepository;
+    @Autowired
+    private ProductService productService;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @BeforeEach
     void emptyTable() {
-        jdbc.update("TRUNCATE product");
+        productRepository.deleteAllInBatch();
     }
 
     @Test
@@ -98,7 +110,10 @@ class InventoryApiTest {
                 .andExpect(jsonPath("$.alreadyImported[0].sku").value("A-1"))
                 .andExpect(jsonPath("$.alreadyImported[0].purchaseDate").value("2026-06-01"));
 
-        assertThat(jdbc.queryForObject("SELECT name FROM product WHERE sku = 'A-1'", String.class)).isEqualTo("Old name");
+        assertThat(productRepository.findAll())
+                .filteredOn(product -> product.getSku().equals("A-1"))
+                .extracting(product -> product.getName())
+                .containsExactly("Old name");
     }
 
     @Test
@@ -114,16 +129,30 @@ class InventoryApiTest {
     void simultaneousImportsStoreEachProductOnce() throws Exception {
         Object[][] rows = IntStream.range(0, 1200)
                 .mapToObj(i -> row("SKU-" + i, "Name", "Category", "2026-06-01", 1, 1)).toArray(Object[][]::new);
-        Object[][] reversed = IntStream.range(0, 1200).mapToObj(i -> rows[1199 - i]).toArray(Object[][]::new);
+        Object[][] reversedRows = IntStream.range(0, 1200).mapToObj(i -> rows[1199 - i]).toArray(Object[][]::new);
 
         try (var executor = Executors.newFixedThreadPool(2)) {
-            Callable<ImportResult> one = () -> imports.importFile(withRows(rows));
-            Callable<ImportResult> other = () -> imports.importFile(withRows(reversed));
-            var first = executor.submit(one);
-            var second = executor.submit(other);
+            Callable<ImportResult> forwardImport = () -> importService.importWorkbook(withRows(rows));
+            Callable<ImportResult> reverseImport = () -> importService.importWorkbook(withRows(reversedRows));
+            var first = executor.submit(forwardImport);
+            var second = executor.submit(reverseImport);
             assertThat(first.get().imported() + second.get().imported()).isEqualTo(1200);
         }
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM product", Long.class)).isEqualTo(1200);
+        assertThat(productRepository.count())
+                .isEqualTo(1200);
+    }
+
+    @Test
+    void rollsBackAllProductsWhenAnInsertFails() {
+        var entries = IntStream.rangeClosed(1, 2)
+                .mapToObj(i -> new ProductEntry(i, "SKU-" + i, "Name", "Category",
+                        LocalDate.of(2026, 6, 1), BigDecimal.ONE, i == 2 ? -1 : 1))
+                .toList();
+
+        assertThatThrownBy(() -> productService.saveNewProducts(entries))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(productRepository.count())
+                .isZero();
     }
 
     @Test
@@ -133,7 +162,7 @@ class InventoryApiTest {
                 row("A-1", "Cable", "Cables", "2026-06-13", 2.5, 4),
                 row("B-1", "Mouse", "Input", "2026-06-10", 20, 1)));
 
-        mvc.perform(get("/api/products/summary"))
+        mockMvc.perform(get("/api/products/summary"))
                 .andExpect(jsonPath("$.productCount").value(2))
                 .andExpect(jsonPath("$.entryCount").value(3))
                 .andExpect(jsonPath("$.inventoryValue").value(55.0))
@@ -142,7 +171,7 @@ class InventoryApiTest {
 
     @Test
     void summaryOfNoStockHasNoAverageAge() throws Exception {
-        mvc.perform(get("/api/products/summary"))
+        mockMvc.perform(get("/api/products/summary"))
                 .andExpect(jsonPath("$.productCount").value(0))
                 .andExpect(jsonPath("$.inventoryValue").value(0))
                 .andExpect(jsonPath("$.averageStockAgeDays").value(nullValue()));
@@ -164,16 +193,16 @@ class InventoryApiTest {
                 row("C", "Mouse", "Alpha", "2026-06-01", 100, 5)));
         String[] order = ascending.split(" ");
 
-        mvc.perform(get("/api/products").param("sort", column))
+        mockMvc.perform(get("/api/products").param("sort", column))
                 .andExpect(jsonPath("$.content[*].sku", contains(order[0], order[1], order[2])));
-        mvc.perform(get("/api/products").param("sort", column + ",desc"))
+        mockMvc.perform(get("/api/products").param("sort", column + ",desc"))
                 .andExpect(jsonPath("$.content[*].sku", contains(order[2], order[1], order[0])));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"sku", "purchaseDate", "unitPrice", "stockAgeDays"})
     void ignoresUnsupportedSortOptions(String column) throws Exception {
-        mvc.perform(get("/api/products").param("sort", column + ",desc,ignorecase")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/products").param("sort", column + ",desc,ignorecase")).andExpect(status().isOk());
     }
 
     @Test
@@ -183,11 +212,11 @@ class InventoryApiTest {
                 row("B", "Same", "X", "2026-06-15", 1, 5),
                 row("C", "Same", "X", "2026-06-01", 1, 5)));
 
-        mvc.perform(get("/api/products?sort=name,desc&size=2"))
+        mockMvc.perform(get("/api/products?sort=name,desc&size=2"))
                 .andExpect(jsonPath("$.content[*].sku", contains("A", "B")))
                 .andExpect(jsonPath("$.content[*].stockAgeDays", contains(5, 0)))
                 .andExpect(jsonPath("$.page.totalElements").value(3));
-        mvc.perform(get("/api/products?sort=name,desc&size=2&page=1"))
+        mockMvc.perform(get("/api/products?sort=name,desc&size=2&page=1"))
                 .andExpect(jsonPath("$.content[*].sku", contains("C")));
     }
 
@@ -203,7 +232,7 @@ class InventoryApiTest {
     void filtersBySearchAndCategory(String search, String category, String skus) throws Exception {
         importThreeProducts();
 
-        mvc.perform(get("/api/products?sort=sku").param("search", search).param("category", category))
+        mockMvc.perform(get("/api/products?sort=sku").param("search", search).param("category", category))
                 .andExpect(jsonPath("$.content[*].sku", contains(skus.split(" "))))
                 .andExpect(jsonPath("$.page.totalElements").value(skus.split(" ").length));
     }
@@ -212,7 +241,7 @@ class InventoryApiTest {
     void findsNothingForAnUnknownCategory() throws Exception {
         importThreeProducts();
 
-        mvc.perform(get("/api/products?category=cable"))
+        mockMvc.perform(get("/api/products?category=cable"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page.totalElements").value(0));
     }
@@ -221,7 +250,7 @@ class InventoryApiTest {
     void listsEachCategoryOnce() throws Exception {
         importThreeProducts();
 
-        mvc.perform(get("/api/products/categories")).andExpect(jsonPath("$", contains("Adapters", "Cables")));
+        mockMvc.perform(get("/api/products/categories")).andExpect(jsonPath("$", contains("Adapters", "Cables")));
     }
 
     private void importThreeProducts() throws Exception {
@@ -233,7 +262,7 @@ class InventoryApiTest {
 
     @Test
     void rejectsAFilterThatCannotBeStored() throws Exception {
-        mvc.perform(get("/api/products").param("search", "\0"))
+        mockMvc.perform(get("/api/products").param("search", "\0"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("The filter contains an unprintable character"));
     }
@@ -243,7 +272,7 @@ class InventoryApiTest {
             "sort=password, Cannot sort by 'password'",
             "page=2147483647, Page 2147483647 is out of range"})
     void rejectsInvalidPageRequests(String query, String detail) throws Exception {
-        mvc.perform(get("/api/products?" + query))
+        mockMvc.perform(get("/api/products?" + query))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(detail));
     }
@@ -251,40 +280,48 @@ class InventoryApiTest {
     @Test
     void waitsForAnUnfinishedImportOfTheSameProduct() throws Exception {
         try (var executor = Executors.newSingleThreadExecutor()) {
-            var importing = transactions.execute(status -> {
-                jdbc.update("""
-                        INSERT INTO product (sku, name, category, purchase_date, unit_price, quantity)
-                        VALUES ('A-1', 'First', 'Cables', '2026-06-01', 1, 1)""");
+            var pendingImport = transactionTemplate.execute(status -> {
+                importService.importWorkbook(withRows(row("A-1", "First", "Cables", "2026-06-01", 1, 1)));
                 var second = executor.submit(
-                        () -> imports.importFile(withRows(row("A-1", "Second", "Cables", "2026-06-01", 2, 2))));
-                await().untilAsserted(() -> assertThat(jdbc.queryForObject(
-                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Long.class)).isOne());
+                        () -> importService.importWorkbook(withRows(
+                                row("A-1", "Second", "Cables", "2026-06-01", 2, 2))));
+                var blockingPid = entityManager
+                        .createNativeQuery("SELECT pg_backend_pid()", Integer.class).getSingleResult();
+                await().untilAsserted(() -> assertThat(entityManager.createNativeQuery("""
+                        SELECT count(*) FROM pg_stat_activity WHERE :blockingPid = ANY(pg_blocking_pids(pid))
+                        """, Long.class).setParameter("blockingPid", blockingPid).getSingleResult()).isEqualTo(1L));
                 return second;
             });
 
-            assertThat(importing.get().alreadyImported()).hasSize(1);
+            assertThat(pendingImport.get().alreadyImported()).hasSize(1);
         }
-        assertThat(jdbc.queryForObject("SELECT name FROM product", String.class)).isEqualTo("First");
+        assertThat(productRepository.findAll())
+                .filteredOn(product -> product.getSku().equals("A-1"))
+                .extracting(product -> product.getName())
+                .containsExactly("First");
     }
 
     @Test
     void rejectsRequestsWithoutAFile() throws Exception {
-        mvc.perform(post("/api/imports").contentType("application/json").content("{}"))
+        mockMvc.perform(post("/api/imports").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Send the workbook as multipart/form-data in the field 'file'"));
     }
 
     @Test
     void explainsWhyAFileIsRejected() throws Exception {
-        mvc.perform(multipart("/api/imports").file(new MockMultipartFile("file", "stock.xlsx", null, "plain".getBytes())))
+        mockMvc.perform(multipart("/api/imports")
+                .file(new MockMultipartFile("file", "stock.xlsx", null, "plain".getBytes())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("The file is not a readable Excel workbook (.xlsx or .xls)"));
-        mvc.perform(multipart("/api/imports").file(new MockMultipartFile("file", new byte[0])))
+        mockMvc.perform(multipart("/api/imports")
+                .file(new MockMultipartFile("file", new byte[0])))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("The file is empty"));
     }
 
     private ResultActions upload(InputStreamSource workbook) throws Exception {
-        return mvc.perform(multipart("/api/imports").file(new MockMultipartFile("file", workbook.getInputStream())));
+        return mockMvc.perform(multipart("/api/imports")
+                .file(new MockMultipartFile("file", workbook.getInputStream())));
     }
 }

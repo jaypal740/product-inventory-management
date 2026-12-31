@@ -17,28 +17,28 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/products")
 class ProductController {
 
-    private final ProductService products;
+    private final ProductService productService;
 
-    ProductController(ProductService products) {
-        this.products = products;
+    ProductController(ProductService productService) {
+        this.productService = productService;
     }
 
     @GetMapping
-    PagedModel<ProductRow> list(
+    PagedModel<ProductRow> listProducts(
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "") String category,
             Pageable pageable
     ) {
-        return new PagedModel<>(products.list(search, category, pageable));
+        return new PagedModel<>(productService.listProducts(search, category, pageable));
     }
 
     @GetMapping("/categories")
-    List<String> categories() {
-        return products.categories();
+    List<String> getCategories() {
+        return productService.getCategories();
     }
 
     @GetMapping("/summary")
-    ProductSummary summary() {
-        return products.summary();
+    ProductSummary getInventorySummary() {
+        return productService.getInventorySummary();
     }
 }

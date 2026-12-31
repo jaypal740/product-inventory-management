@@ -12,17 +12,17 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 class ImportController {
 
-    private final ImportService imports;
+    private final ImportService importService;
 
-    ImportController(ImportService imports) {
-        this.imports = imports;
+    ImportController(ImportService importService) {
+        this.importService = importService;
     }
 
     @PostMapping("/api/imports")
-    ImportResult importFile(@RequestParam MultipartFile file) {
+    ImportResult importWorkbook(@RequestParam MultipartFile file) {
         if (file.isEmpty()) {
             throw new InvalidFileException("The file is empty");
         }
-        return imports.importFile(file);
+        return importService.importWorkbook(file);
     }
 }
