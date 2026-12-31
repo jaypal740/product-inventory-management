@@ -16,7 +16,7 @@ import { describeFailure, isResponseLost } from '../../../core/http/http-error';
 import { ProductFilter, ProductQuery } from '../models/inventory';
 import { InventoryApi } from './inventory-api';
 
-// A resource has no value while it loads new params; keep showing the previous one.
+// Keep the current data visible while the next request loads.
 function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> {
   return linkedSignal<T | undefined, T | undefined>({
     source: () => (resource.hasValue() ? resource.value() : undefined),
@@ -29,14 +29,14 @@ export class InventoryState {
   private readonly inventoryApi = inject(InventoryApi);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  private readonly pages = new ProductPageCache();
+  private readonly pageCache = new ProductPageCache();
   private readonly params = toSignal(this.route.queryParamMap.pipe(map(readInventoryParams)), {
     requireSync: true,
   });
   readonly query = computed(() => this.params().query);
   readonly filter = computed(() => this.params().filter);
 
-  // reload() is ignored while a request is in flight, which would keep pre-import figures.
+  // Changing the revision supersedes requests started before an import.
   private readonly inventoryRevision = signal(0);
 
   private readonly pageRevision = signal(0);
@@ -44,7 +44,7 @@ export class InventoryState {
   readonly products = rxResource({
     params: () => ({ query: this.query(), filter: this.filter(), revision: this.pageRevision() }),
     stream: ({ params: { query, filter } }) =>
-      this.pages
+      this.pageCache
         .read(query, filter, () => this.inventoryApi.products(query, filter))
         .pipe(map((page) => ({ ...page, filtered: !!(filter.search || filter.category) }))),
   });
@@ -105,7 +105,7 @@ export class InventoryState {
   }
 
   private reloadFromFirstPage(): void {
-    this.pages.clear();
+    this.pageCache.clear();
     this.inventoryRevision.update((revision) => revision + 1);
     if (this.query().page || this.filter().search || this.filter().category) {
       this.navigate({ ...this.query(), page: 0 }, { search: '', category: '' }, true);

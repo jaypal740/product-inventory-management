@@ -18,28 +18,28 @@ export class ProductFilters {
   readonly categories = input.required<string[]>();
   readonly filter = model.required<ProductFilter>();
 
-  /** Follows the filter, but keeps a space at the end while the next word is still to come. */
-  protected readonly text = linkedSignal<ProductFilter, string>({
+  // Preserve trailing spaces while the user types a multi-word search.
+  protected readonly searchText = linkedSignal<ProductFilter, string>({
     source: this.filter,
     computation: ({ search }, previous) =>
       previous?.value.trim() === search ? previous.value : search,
   });
 
   constructor() {
-    toObservable(this.text)
+    toObservable(this.searchText)
       .pipe(debounceTime(250), takeUntilDestroyed())
-      .subscribe((text) => {
-        if (text.trim() !== this.filter().search) {
-          this.apply(this.filter().category);
+      .subscribe((searchText) => {
+        if (searchText.trim() !== this.filter().search) {
+          this.applyFilters(this.filter().category);
         }
       });
   }
 
-  protected apply(category: string): void {
-    this.filter.set({ search: this.text().trim(), category });
+  protected applyFilters(category: string): void {
+    this.filter.set({ search: this.searchText().trim(), category });
   }
 
-  protected clear(): void {
+  protected clearFilters(): void {
     this.filter.set({ search: '', category: '' });
   }
 }

@@ -14,11 +14,17 @@
     type="button"
     [disabled]="state.importing()"
     disabledInteractive
-    (click)="state.importing() || chooseFile(importButton, fileInput)"
+    (click)="state.importing() || openFilePicker(importButton, fileInput)"
   >
     {{ state.importing() ? 'Importing…' : 'Import data' }}
   </button>
-  <input #fileInput type="file" accept=".xlsx,.xls" hidden (change)="importFrom(fileInput)" />
+  <input
+    #fileInput
+    type="file"
+    accept=".xlsx,.xls"
+    hidden
+    (change)="importSelectedFile(fileInput)"
+  />
 </header>
 
 <main>
@@ -72,7 +78,7 @@
             type="button"
             [disabled]="state.importing()"
             disabledInteractive
-            (click)="state.importing() || chooseFile(importButton, fileInput)"
+            (click)="state.importing() || openFilePicker(importButton, fileInput)"
           >
             {{ state.importing() ? 'Importing…' : 'Import data' }}
           </button>

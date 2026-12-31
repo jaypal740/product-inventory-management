@@ -2,17 +2,17 @@ import { Observable, of, tap } from 'rxjs';
 import { ProductPage, ProductFilter, ProductQuery } from '../models/inventory';
 
 const MAX_PAGES = 20;
-const FRESH_FOR_MS = 30_000;
+const CACHE_TTL_MS = 30_000;
 
 export class ProductPageCache {
-  private pages = new Map<string, { page: ProductPage; expires: number }>();
+  private pages = new Map<string, { page: ProductPage; expiresAt: number }>();
 
   read(
     query: ProductQuery,
     filter: ProductFilter,
     load: () => Observable<ProductPage>,
   ): Observable<ProductPage> {
-    const pages = this.pages;
+    const currentPages = this.pages;
     const key = JSON.stringify([
       query.page,
       query.size,
@@ -21,14 +21,14 @@ export class ProductPageCache {
       filter.search,
       filter.category,
     ]);
-    const entry = pages.get(key);
-    if (entry && entry.expires > Date.now()) return of(entry.page);
+    const entry = currentPages.get(key);
+    if (entry && entry.expiresAt > Date.now()) return of(entry.page);
 
     return load().pipe(
       tap((page) => {
-        pages.delete(key);
-        if (pages.size >= MAX_PAGES) pages.delete(pages.keys().next().value!);
-        pages.set(key, { page, expires: Date.now() + FRESH_FOR_MS });
+        currentPages.delete(key);
+        if (currentPages.size >= MAX_PAGES) currentPages.delete(currentPages.keys().next().value!);
+        currentPages.set(key, { page, expiresAt: Date.now() + CACHE_TTL_MS });
       }),
     );
   }

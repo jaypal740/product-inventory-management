@@ -7,7 +7,13 @@ import {
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Inventory } from './inventory';
-import { InventorySummary, Product, ProductPage } from './models/inventory';
+import {
+  ImportResult,
+  InventorySummary,
+  Product,
+  ProductPage,
+  ProductSortField,
+} from './models/inventory';
 import { settle } from '../../testing';
 
 export const widget: Product = {
@@ -31,19 +37,24 @@ export const summary: InventorySummary = {
 export function pageOf(
   content: Product[],
   totalElements = content.length,
-  number = 0,
+  pageIndex = 0,
 ): ProductPage {
   return {
     content,
-    page: { size: 10, number, totalElements, totalPages: Math.ceil(totalElements / 10) },
+    page: { size: 10, number: pageIndex, totalElements, totalPages: Math.ceil(totalElements / 10) },
   };
 }
 
+export function successfulImport(rows = 1): ImportResult {
+  return { totalRows: rows, imported: rows, rejected: 0, alreadyImported: [], errors: [] };
+}
+
 export const workbook = new File(['x'], 'stock.xlsx');
-export const params = (request: TestRequest) => ({
-  page: request.request.params.get('page'),
-  size: request.request.params.get('size'),
-  sort: request.request.params.get('sort'),
+
+export const pageParams = ({ request }: TestRequest) => ({
+  page: request.params.get('page'),
+  size: request.params.get('size'),
+  sort: request.params.get('sort'),
 });
 
 export function setupInventory() {
@@ -61,23 +72,41 @@ export function setupInventory() {
   const productsRequest = (): TestRequest =>
     http.expectOne((request) => request.method === 'GET' && request.url === '/api/products');
 
-  const summaryRequest = (): TestRequest => {
-    http.expectOne('/api/products/categories').flush(['Cables', 'Hardware']);
-    return http.expectOne('/api/products/summary');
-  };
+  const categoriesRequest = () =>
+    http.expectOne({ method: 'GET', url: '/api/products/categories' });
+  const summaryRequest = () => http.expectOne({ method: 'GET', url: '/api/products/summary' });
+  const uploadRequest = () => http.expectOne({ method: 'POST', url: '/api/imports' });
+  const expectNoUpload = () => http.expectNone('/api/imports');
+  const expectNoProductRequest = () =>
+    http.expectNone((request) => request.url === '/api/products');
+  const flushCategories = () => categoriesRequest().flush(['Cables', 'Hardware']);
+  const fileInput = () => requiredInput('file');
+  const searchInput = () => requiredInput('search');
+  const dropTarget = () => root.querySelector('app-file-drop div');
+  const importDialog = () => document.querySelector('mat-dialog-container');
+  const notification = () => document.querySelector('mat-snack-bar-container')?.textContent;
+
+  function requiredInput(type: 'file' | 'search'): HTMLInputElement {
+    const input = root.querySelector<HTMLInputElement>('input[type=' + type + ']');
+    if (!input) throw new Error('Missing ' + type + ' input');
+    return input;
+  }
+
   const text = (selector = 'main'): string =>
     (root.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const button = (label: string): HTMLButtonElement => {
-    const found = Array.from(root.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === label,
+    const match = Array.from(root.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.trim() === label,
     );
-    if (!found) {
+    if (!match) {
       throw new Error(`No button "${label}"`);
     }
-    return found;
+    return match;
   };
+
   async function load(page = pageOf([widget], 25)): Promise<void> {
     productsRequest().flush(page);
+    flushCategories();
     summaryRequest().flush(summary);
     await settle();
   }
@@ -88,20 +117,24 @@ export function setupInventory() {
     await settle();
   }
 
-  const header = (column: string) => root.querySelector(`th.mat-column-${column}`);
-  const nextPage = () => root.querySelector('button[aria-label="Next page"]');
+  const header = (column: ProductSortField) => root.querySelector(`th.mat-column-${column}`);
+  const clickButton = (label: string) => click(button(label));
+  const sortBy = (column: ProductSortField) => click(header(column));
+  const nextPage = () => click(root.querySelector('button[aria-label="Next page"]'));
 
-  async function choose(file: File): Promise<void> {
-    const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+  async function chooseFile(file: File): Promise<void> {
+    const input = fileInput();
     Object.defineProperty(input, 'files', { value: [file], configurable: true });
     input.dispatchEvent(new Event('change'));
     await settle();
   }
-  const type = (text: string) => {
-    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
-    input.value = text;
+
+  const enterSearch = (value: string) => {
+    const input = searchInput();
+    input.value = value;
     input.dispatchEvent(new Event('input'));
   };
+
   const searchRequest = () =>
     vi.waitFor(() => {
       TestBed.tick();
@@ -118,18 +151,31 @@ export function setupInventory() {
 
   return {
     root,
-    http,
+    categoriesRequest,
+    flushCategories,
+    uploadRequest,
+    expectNoUpload,
+    expectNoProductRequest,
+    fileInput,
+    searchInput,
+    dropTarget,
+    importDialog,
+    notification,
     productsRequest,
     summaryRequest,
     button,
+    clickButton,
+    sortBy,
     text,
     load,
     click,
     header,
     nextPage,
-    choose,
+    chooseFile,
     drag,
-    type,
+    enterSearch,
     searchRequest,
   };
 }
+
+export type InventoryTestContext = ReturnType<typeof setupInventory>;

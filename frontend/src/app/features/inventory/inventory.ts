@@ -50,16 +50,15 @@ export class Inventory {
     });
   }
 
-  // The dialog returns focus to this button. The one in the empty state is gone by then, and Safari
-  // does not focus a button that is clicked.
-  protected chooseFile(returnFocusTo: MatButton, input: HTMLInputElement): void {
+  // Keep a stable focus target when the empty state disappears after import.
+  protected openFilePicker(returnFocusTo: MatButton, input: HTMLInputElement): void {
     returnFocusTo.focus();
     input.click();
   }
 
-  protected importFrom(input: HTMLInputElement): void {
+  protected importSelectedFile(input: HTMLInputElement): void {
     const file = input.files?.[0];
-    // Without this, choosing the same file again fires no change event.
+    // Allow selecting the same file again.
     input.value = '';
     if (file) {
       this.importFile(file);
@@ -67,7 +66,6 @@ export class Inventory {
   }
 
   protected importFile(file: File): void {
-    // A file can be dropped while the menu is open, which would then cover the report.
     this.samplesMenu().closeMenu();
     this.snackBar.dismiss();
     if (this.state.importing()) return;

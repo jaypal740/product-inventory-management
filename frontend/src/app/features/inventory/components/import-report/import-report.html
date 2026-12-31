@@ -6,12 +6,13 @@
     <p>{{ failure }}</p>
   }
 
-  @if (result && shownErrors.length) {
+  @if (result && displayedErrors.length) {
     <p>
       Correct these rows in the file and import it again. Rows that are already in the inventory
       will be skipped.
-      @if (result.errors.length > shownErrors.length) {
-        Showing the first {{ shownErrors.length }} of {{ result.errors.length | number }} problems.
+      @if (result.errors.length > displayedErrors.length) {
+        Showing the first {{ displayedErrors.length }} of
+        {{ result.errors.length | number }} problems.
       }
     </p>
     <table aria-label="Rejected rows">
@@ -23,7 +24,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (error of shownErrors; track $index) {
+        @for (error of displayedErrors; track $index) {
           <tr>
             <td class="number">{{ error.row }}</td>
             <td class="column">{{ error.column }}</td>
@@ -34,13 +35,14 @@
     </table>
   }
 
-  @if (result && shownKnown.length) {
+  @if (result && displayedExistingRows.length) {
     <details>
       <summary>Rows already in the inventory</summary>
       <p>
         These have the same SKU and purchase date as a stored entry, which was left unchanged.
-        @if (result.alreadyImported.length > shownKnown.length) {
-          Showing the first {{ shownKnown.length }} of {{ result.alreadyImported.length | number }}.
+        @if (result.alreadyImported.length > displayedExistingRows.length) {
+          Showing the first {{ displayedExistingRows.length }} of
+          {{ result.alreadyImported.length | number }}.
         }
       </p>
       <table aria-label="Rows already in the inventory">
@@ -52,7 +54,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (known of shownKnown; track known.row) {
+          @for (known of displayedExistingRows; track known.row) {
             <tr>
               <td class="number">{{ known.row }}</td>
               <td>{{ known.sku }}</td>

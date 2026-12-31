@@ -1,58 +1,70 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { settle } from '../../testing';
-import { setupInventory, pageOf, widget, summary, workbook } from './inventory.testing';
+import {
+  type InventoryTestContext,
+  setupInventory,
+  pageOf,
+  widget,
+  summary,
+  workbook,
+} from './inventory.testing';
 
 describe('Inventory error recovery', () => {
+  let inventory: InventoryTestContext;
+  beforeEach(() => {
+    inventory = setupInventory();
+  });
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
   it('keeps the table usable if categories fail to load', async () => {
-    const { http, productsRequest, text } = setupInventory();
-    productsRequest().flush(pageOf([widget]));
-    http
-      .expectOne('/api/products/categories')
-      .flush(null, { status: 503, statusText: 'Unavailable' });
-    http.expectOne('/api/products/summary').flush(summary);
+    inventory.productsRequest().flush(pageOf([widget]));
+    inventory.categoriesRequest().flush(null, { status: 503, statusText: 'Unavailable' });
+    inventory.summaryRequest().flush(summary);
     await settle();
-    expect(text('[role=alert]')).toContain('Could not load the categories.');
-    expect(text('tbody')).toContain(widget.sku);
+    expect(inventory.text('[role=alert]')).toContain('Could not load the categories.');
+    expect(inventory.text('tbody')).toContain(widget.sku);
   });
 
   it('offers a retry when loading fails', async () => {
-    const { root, productsRequest, summaryRequest, button, text, click } = setupInventory();
-    productsRequest().flush('<html>Bad gateway</html>', { status: 502, statusText: 'Bad Gateway' });
-    summaryRequest().flush(summary);
+    inventory
+      .productsRequest()
+      .flush('<html>Bad gateway</html>', { status: 502, statusText: 'Bad Gateway' });
+    inventory.flushCategories();
+    inventory.summaryRequest().flush(summary);
     await settle();
-    expect(text('[role=alert]')).toContain(
+    expect(inventory.text('[role=alert]')).toContain(
       'Could not load products. The server is not responding (502).',
     );
-    expect(text()).not.toContain('No products yet');
+    expect(inventory.text()).not.toContain('No products yet');
 
-    await click(button('Retry'));
-    expect(document.activeElement).toBe(button('Import data'));
-    productsRequest().flush(pageOf([widget]));
+    await inventory.clickButton('Retry');
+    expect(document.activeElement).toBe(inventory.button('Import data'));
+    inventory.productsRequest().flush(pageOf([widget]));
     await settle();
 
-    expect(root.querySelector('[role=alert]')).toBeNull();
-    expect(text('tbody')).toContain('WID-1');
+    expect(inventory.root.querySelector('[role=alert]')).toBeNull();
+    expect(inventory.text('tbody')).toContain('WID-1');
   });
 
   it('reports a failed summary and still lists products', async () => {
-    const { root, http, productsRequest, summaryRequest, button, text, click } = setupInventory();
-    productsRequest().flush(pageOf([widget]));
-    summaryRequest().error(new ProgressEvent('error'));
+    inventory.productsRequest().flush(pageOf([widget]));
+    inventory.flushCategories();
+    inventory.summaryRequest().error(new ProgressEvent('error'));
     await settle();
 
-    expect(text('[role=alert]')).toContain('Could not load the summary. Cannot reach the server.');
-    expect(text('tbody')).toContain('WID-1');
+    expect(inventory.text('[role=alert]')).toContain(
+      'Could not load the summary. Cannot reach the server.',
+    );
+    expect(inventory.text('tbody')).toContain('WID-1');
 
-    await click(button('Retry'));
-    http.expectOne('/api/products/summary').flush(summary);
+    await inventory.clickButton('Retry');
+    inventory.summaryRequest().flush(summary);
     await settle();
-    expect(root.querySelector('[role=alert]')).toBeNull();
+    expect(inventory.root.querySelector('[role=alert]')).toBeNull();
   });
 
-  const reportText = () => document.querySelector('mat-dialog-container')?.textContent ?? '';
+  const reportText = () => inventory.importDialog()?.textContent ?? '';
 
   const failures = [
     {
@@ -71,17 +83,16 @@ describe('Inventory error recovery', () => {
 
   for (const failure of failures) {
     it(`shows ${failure.name} when an import fails`, async () => {
-      const { http, button, load, choose } = setupInventory();
-      await load();
-      await choose(workbook);
+      await inventory.load();
+      await inventory.chooseFile(workbook);
 
-      http
-        .expectOne('/api/imports')
+      inventory
+        .uploadRequest()
         .flush(failure.body, { status: failure.status, statusText: 'Error' });
       await settle();
 
       expect(reportText()).toContain(failure.message);
-      expect(button('Import data').getAttribute('aria-disabled')).not.toBe('true');
+      expect(inventory.button('Import data').getAttribute('aria-disabled')).not.toBe('true');
     });
   }
 
@@ -97,22 +108,21 @@ describe('Inventory error recovery', () => {
 
   for (const { name, status, message } of lostResponses) {
     it(`warns that the file may have been saved and reloads when ${name}`, async () => {
-      const { http, text, load, choose } = setupInventory();
-      await load(pageOf([]));
-      await choose(workbook);
+      await inventory.load(pageOf([]));
+      await inventory.chooseFile(workbook);
 
-      const upload = http.expectOne('/api/imports');
+      const upload = inventory.uploadRequest();
       if (status) {
         upload.flush('<html></html>', { status, statusText: 'Error' });
       } else {
         upload.error(new ProgressEvent('error'));
       }
       await settle();
-      await load();
+      await inventory.load();
 
       expect(reportText()).toContain(message);
       expect(reportText()).toContain('The file may still have been imported');
-      expect(text('tbody')).toContain('WID-1');
+      expect(inventory.text('tbody')).toContain('WID-1');
     });
   }
 });
