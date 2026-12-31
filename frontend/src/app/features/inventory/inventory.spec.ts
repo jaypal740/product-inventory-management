@@ -1,3 +1,4 @@
+import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
@@ -42,7 +43,11 @@ describe('Dashboard', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([{ path: '', component: Inventory }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Inventory);
@@ -100,6 +105,34 @@ describe('Dashboard', () => {
   }
 
   const workbook = new File(['x'], 'stock.xlsx');
+
+  it('restores the inventory query from a shared URL', async () => {
+    await load();
+    await TestBed.inject(Router).navigateByUrl(
+      '/?page=2&size=25&sort=sku&direction=asc&search=widget&category=Hardware',
+    );
+    await settle();
+    const request = productsRequest();
+    expect(params(request)).toEqual({ page: '1', size: '25', sort: 'sku,asc' });
+    expect(request.request.params.get('category')).toBe('Hardware');
+    expect(request.request.params.get('search')).toBe('widget');
+    request.flush(pageOf([widget], 36, 1));
+    await settle();
+    expect(root.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('widget');
+  });
+
+  it('cancels a pending page when an import changes inventory', async () => {
+    const pending = productsRequest();
+    const oldSummary = summaryRequest();
+    await choose(workbook);
+    http
+      .expectOne('/api/imports')
+      .flush({ totalRows: 1, imported: 1, rejected: 0, alreadyImported: [], errors: [] });
+    await settle();
+    expect(pending.cancelled).toBe(true);
+    expect(oldSummary.cancelled).toBe(true);
+    await load();
+  });
 
   it('asks for the newest purchases first', async () => {
     const request = productsRequest();
@@ -159,9 +192,8 @@ describe('Dashboard', () => {
     await settle();
 
     await click(header('purchaseDate'));
-    const descending = productsRequest();
-    expect(params(descending).sort).toBe('purchaseDate,desc');
-    descending.flush(pageOf([widget]));
+    http.expectNone((r) => r.url === '/api/products');
+    expect(header('purchaseDate')?.getAttribute('aria-sort')).toBe('descending');
     await settle();
   });
 
@@ -255,11 +287,9 @@ describe('Dashboard', () => {
     type('late');
     TestBed.tick();
     await click(button('Clear filters'));
-    const cleared = productsRequest();
-    expect(cleared.request.params.get('search')).toBe('');
-    expect(cleared.request.params.get('category')).toBe('');
+    http.expectNone((r) => r.url === '/api/products');
+    expect(TestBed.inject(Router).url).toBe('/');
     expect(text()).not.toContain('No products match');
-    cleared.flush(pageOf([widget]));
     await new Promise((resolve) => setTimeout(resolve, 300));
     await settle();
     expect(text('tbody')).toContain('WID-1');
@@ -409,7 +439,8 @@ describe('Dashboard', () => {
 
     await click(button('Retry'));
     expect(document.activeElement).toBe(button('Import data'));
-    await load();
+    productsRequest().flush(pageOf([widget]));
+    await settle();
 
     expect(root.querySelector('[role=alert]')).toBeNull();
     expect(text('tbody')).toContain('WID-1');
@@ -424,7 +455,9 @@ describe('Dashboard', () => {
     expect(text('tbody')).toContain('WID-1');
 
     await click(button('Retry'));
-    await load();
+    http.expectOne('/api/products/summary').flush(summary);
+    await settle();
+    expect(root.querySelector('[role=alert]')).toBeNull();
   });
 
   it('offers sample workbooks to download', async () => {
@@ -612,7 +645,7 @@ describe('Dashboard while the server starts', () => {
 
   it('explains the wait only when it is long', () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(Inventory);
     const root = fixture.nativeElement as HTMLElement;

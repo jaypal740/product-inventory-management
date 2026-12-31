@@ -54,6 +54,9 @@ services:
       - type: rewrite
         source: /api/*
         destination: https://stock-import-api.onrender.com/api/*
+      - type: rewrite
+        source: /inventory
+        destination: /index.html
 
 databases:
   - name: stock-import-db

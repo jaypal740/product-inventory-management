@@ -3,7 +3,13 @@ import { Component, input, model } from '@angular/core';
 import { MatPaginator, MatPaginatorIntl, PageEvent } from '@angular/material/paginator';
 import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
-import { ProductPage, ProductQuery, ProductSortField } from '../../models/inventory';
+import {
+  PRODUCT_COLUMNS,
+  PAGE_SIZES,
+  ProductPage,
+  ProductQuery,
+  ProductSortField,
+} from '../../models/inventory';
 import { paginatorLabels } from './paginator-labels';
 
 @Component({
@@ -26,15 +32,8 @@ export class ProductTable {
   readonly loading = input.required<boolean>();
   readonly query = model.required<ProductQuery>();
 
-  protected readonly columns: ProductSortField[] = [
-    'sku',
-    'name',
-    'category',
-    'purchaseDate',
-    'unitPrice',
-    'quantity',
-    'stockAgeDays',
-  ];
+  protected readonly columns = PRODUCT_COLUMNS;
+  protected readonly pageSizes = PAGE_SIZES;
 
   protected changeSort({ active, direction }: Sort): void {
     this.query.update((query) => ({

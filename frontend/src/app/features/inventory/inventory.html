@@ -94,7 +94,7 @@
             [page]="page"
             [query]="state.query()"
             [loading]="state.products.isLoading()"
-            (queryChange)="state.query.set($event)"
+            (queryChange)="state.changeQuery($event)"
           />
         }
       </section>

@@ -1,5 +1,14 @@
-export type ProductSortField =
-  'sku' | 'name' | 'category' | 'purchaseDate' | 'unitPrice' | 'quantity' | 'stockAgeDays';
+export const PRODUCT_COLUMNS = [
+  'sku',
+  'name',
+  'category',
+  'purchaseDate',
+  'unitPrice',
+  'quantity',
+  'stockAgeDays',
+] as const;
+export type ProductSortField = (typeof PRODUCT_COLUMNS)[number];
+export const PAGE_SIZES = [10, 25, 50];
 
 export interface ProductQuery {
   page: number;

@@ -7,7 +7,10 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { inventoryParams, readInventoryParams } from '../inventory-params';
+import { ProductPageCache } from './product-page-cache';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { defer, finalize, map, tap } from 'rxjs';
 import { describeFailure, isResponseLost } from '../../../core/http/http-error';
 import { ProductFilter, ProductQuery } from '../models/inventory';
@@ -24,22 +27,25 @@ function lastValue<T>(resource: Resource<T | undefined>): Signal<T | undefined> 
 @Injectable()
 export class InventoryState {
   private readonly inventoryApi = inject(InventoryApi);
-  readonly query = signal<ProductQuery>({
-    page: 0,
-    size: 10,
-    sort: 'purchaseDate',
-    direction: 'desc',
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly pages = new ProductPageCache();
+  private readonly params = toSignal(this.route.queryParamMap.pipe(map(readInventoryParams)), {
+    requireSync: true,
   });
-  readonly filter = signal<ProductFilter>({ search: '', category: '' });
+  readonly query = computed(() => this.params().query);
+  readonly filter = computed(() => this.params().filter);
 
   // reload() is ignored while a request is in flight, which would keep pre-import figures.
   private readonly inventoryRevision = signal(0);
 
+  private readonly pageRevision = signal(0);
+
   readonly products = rxResource({
-    params: () => ({ query: this.query(), filter: this.filter() }),
+    params: () => ({ query: this.query(), filter: this.filter(), revision: this.pageRevision() }),
     stream: ({ params: { query, filter } }) =>
-      this.inventoryApi
-        .products(query, filter)
+      this.pages
+        .read(query, filter, () => this.inventoryApi.products(query, filter))
         .pipe(map((page) => ({ ...page, filtered: !!(filter.search || filter.category) }))),
   });
   readonly categories = rxResource({
@@ -72,20 +78,40 @@ export class InventoryState {
 
   readonly importing = signal(false);
 
+  changeQuery(query: ProductQuery): void {
+    this.navigate(query, this.filter());
+  }
+
   changeFilter(filter: ProductFilter): void {
-    this.filter.set(filter);
-    this.query.update((query) => ({ ...query, page: 0 }));
+    this.navigate(
+      { ...this.query(), page: 0 },
+      filter,
+      filter.search !== this.filter().search && filter.category === this.filter().category,
+    );
+  }
+
+  private navigate(query: ProductQuery, filter: ProductFilter, replaceUrl = false): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: inventoryParams(query, filter),
+      replaceUrl,
+    });
   }
 
   retry(): void {
-    this.query.update((query) => ({ ...query }));
-    this.inventoryRevision.update((revision) => revision + 1);
+    if (this.products.error()) this.products.reload();
+    if (this.summary.error()) this.summary.reload();
+    if (this.categories.error()) this.categories.reload();
   }
 
-  /** Without filters, because they could hide the rows that were just imported. */
   private reloadFromFirstPage(): void {
-    this.changeFilter({ search: '', category: '' });
+    this.pages.clear();
     this.inventoryRevision.update((revision) => revision + 1);
+    if (this.query().page || this.filter().search || this.filter().category) {
+      this.navigate({ ...this.query(), page: 0 }, { search: '', category: '' }, true);
+    } else {
+      this.pageRevision.update((revision) => revision + 1);
+    }
   }
 
   importFile(file: File) {

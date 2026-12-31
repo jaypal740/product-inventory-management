@@ -63,6 +63,6 @@
   [length]="page().page.totalElements"
   [pageIndex]="query().page"
   [pageSize]="query().size"
-  [pageSizeOptions]="[10, 25, 50]"
+  [pageSizeOptions]="pageSizes"
   (page)="changePage($event)"
 />
