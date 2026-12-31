@@ -1,6 +1,6 @@
-package inventory.importing;
+package inventory.reader;
 
-enum Column {
+public enum Column {
 
     SKU("Product SKU"),
     NAME("Product Name"),
@@ -9,7 +9,7 @@ enum Column {
     UNIT_PRICE("Unit Price"),
     QUANTITY("Quantity");
 
-    final String header;
+    public final String header;
 
     Column(String header) {
         this.header = header;

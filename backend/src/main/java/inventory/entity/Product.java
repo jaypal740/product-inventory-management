@@ -1,4 +1,4 @@
-package inventory.product;
+package inventory.entity;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

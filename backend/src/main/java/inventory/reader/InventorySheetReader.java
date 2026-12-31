@@ -1,4 +1,4 @@
-package inventory.importing;
+package inventory.reader;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,6 +13,12 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.zip.ZipInputStream;
 
+import inventory.dto.ParsedSheet;
+import inventory.dto.ProductEntry;
+import inventory.dto.RowError;
+import inventory.exception.InvalidCellException;
+import inventory.exception.InvalidFileException;
+
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -24,7 +30,7 @@ import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Component;
 
 @Component
-class InventorySheetReader {
+public class InventorySheetReader {
 
     private static final long UNZIPPED_BYTES_PER_ROW = 1_000;
     private static final long MIN_UNZIPPED_LIMIT = 10_000_000;
@@ -39,7 +45,7 @@ class InventorySheetReader {
     }
 
     /** Synchronized because an open workbook takes hundreds of megabytes, so several at once could exhaust the heap. */
-    synchronized ParsedSheet read(InputStreamSource file) {
+    public synchronized ParsedSheet read(InputStreamSource file) {
         requireModestSize(file);
         try (InputStream content = file.getInputStream(); Workbook workbook = open(content)) {
             if (workbook.getNumberOfSheets() == 0) {

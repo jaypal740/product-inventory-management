@@ -1,4 +1,4 @@
-package inventory.importing;
+package inventory.dto;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -8,9 +8,9 @@ import java.util.List;
  *
  * @param rejected number of rejected rows, which can be lower than the number of errors
  */
-record ImportResult(int totalRows, int imported, int rejected, List<KnownRow> alreadyImported, List<RowError> errors) {
+public record ImportResult(int totalRows, int imported, int rejected, List<KnownRow> alreadyImported, List<RowError> errors) {
 
     /** A row whose SKU and purchase date were stored by an earlier import. The stored values stay as they are. */
-    record KnownRow(int row, String sku, LocalDate purchaseDate) {
+    public record KnownRow(int row, String sku, LocalDate purchaseDate) {
     }
 }

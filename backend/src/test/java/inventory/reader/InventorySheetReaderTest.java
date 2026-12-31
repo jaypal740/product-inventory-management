@@ -1,9 +1,9 @@
-package inventory.importing;
+package inventory.reader;
 
-import static inventory.importing.Workbooks.HEADERS;
-import static inventory.importing.Workbooks.row;
-import static inventory.importing.Workbooks.sheet;
-import static inventory.importing.Workbooks.withRows;
+import static inventory.reader.Workbooks.HEADERS;
+import static inventory.reader.Workbooks.row;
+import static inventory.reader.Workbooks.sheet;
+import static inventory.reader.Workbooks.withRows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -17,6 +17,10 @@ import java.util.Arrays;
 import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
+import inventory.dto.ProductEntry;
+import inventory.dto.RowError;
+import inventory.exception.InvalidFileException;
 
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.poifs.crypt.EncryptionInfo;

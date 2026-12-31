@@ -1,29 +1,27 @@
-package inventory.product;
+package inventory.service;
 
 import static java.util.Map.entry;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import inventory.dto.ProductRow;
+import inventory.dto.ProductSummary;
+import inventory.repository.ProductRepository;
+
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestController
-@RequestMapping("/api/products")
-class ProductController {
+@Service
+public class ProductService {
 
     private static final Map<String, String> SORTABLE = Map.ofEntries(
             entry("sku", "sku"),
@@ -37,14 +35,12 @@ class ProductController {
     private final ProductRepository products;
     private final Clock clock;
 
-    ProductController(ProductRepository products, Clock clock) {
+    ProductService(ProductRepository products, Clock clock) {
         this.products = products;
         this.clock = clock;
     }
 
-    @GetMapping
-    PagedModel<ProductRow> list(@RequestParam(defaultValue = "") String search,
-                                @RequestParam(defaultValue = "") String category, Pageable pageable) {
+    public Page<ProductRow> list(String search, String category, Pageable pageable) {
         // PostgreSQL cannot store this character, and fails when asked to look for it.
         if (search.contains("\0") || category.contains("\0")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The filter contains an unprintable character");
@@ -55,16 +51,14 @@ class ProductController {
         }
         var page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), toColumnSort(pageable.getSort()));
         var today = LocalDate.now(clock);
-        return new PagedModel<>(products.find(search.strip(), category, page).map(product -> ProductRow.of(product, today)));
+        return products.find(search.strip(), category, page).map(product -> ProductRow.of(product, today));
     }
 
-    @GetMapping("/categories")
-    List<String> categories() {
+    public List<String> categories() {
         return products.categories();
     }
 
-    @GetMapping("/summary")
-    ProductRepository.Summary summary() {
+    public ProductSummary summary() {
         return products.summarise(LocalDate.now(clock));
     }
 
@@ -84,15 +78,5 @@ class ProductController {
         // Rows with equal values could otherwise repeat or go missing between pages.
         orders.add(Sort.Order.asc("id"));
         return Sort.by(orders);
-    }
-
-    record ProductRow(long id, String sku, String name, String category, LocalDate purchaseDate,
-                      BigDecimal unitPrice, int quantity, long stockAgeDays) {
-
-        static ProductRow of(Product product, LocalDate today) {
-            return new ProductRow(product.getId(), product.getSku(), product.getName(), product.getCategory(),
-                    product.getPurchaseDate(), product.getUnitPrice(), product.getQuantity(),
-                    ChronoUnit.DAYS.between(product.getPurchaseDate(), today));
-        }
     }
 }

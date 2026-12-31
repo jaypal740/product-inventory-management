@@ -1,15 +1,17 @@
-package inventory.product;
+package inventory.repository;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+
+import inventory.dto.ProductSummary;
+import inventory.entity.Product;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
-interface ProductRepository extends Repository<Product, Long> {
+public interface ProductRepository extends Repository<Product, Long> {
 
     /** An empty search or category matches everything. LOCATE, unlike LIKE, has no wildcards to escape. */
     @Query("""
@@ -29,17 +31,5 @@ interface ProductRepository extends Repository<Product, Long> {
                    round(avg(CAST(:today AS date) - purchase_date), 1) AS "averageStockAgeDays"
             FROM product
             """)
-    Summary summarise(LocalDate today);
-
-    interface Summary {
-
-        long getProductCount();
-
-        long getEntryCount();
-
-        BigDecimal getInventoryValue();
-
-        /** Null when there is no stock. */
-        BigDecimal getAverageStockAgeDays();
-    }
+    ProductSummary summarise(LocalDate today);
 }

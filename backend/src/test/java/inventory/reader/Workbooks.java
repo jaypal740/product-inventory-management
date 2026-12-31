@@ -1,4 +1,4 @@
-package inventory.importing;
+package inventory.reader;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -15,26 +15,26 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.InputStreamSource;
 
 /** Builds small workbooks. Strings starting with "=" become formulas. */
-final class Workbooks {
+public final class Workbooks {
 
-    static final Object[] HEADERS =
+    public static final Object[] HEADERS =
             {"Product SKU", "Product Name", "Category", "Purchase Date", "Unit Price", "Quantity"};
 
     private Workbooks() {
     }
 
-    static Object[] row(Object... values) {
+    public static Object[] row(Object... values) {
         return values;
     }
 
-    static InputStreamSource withRows(Object[]... rows) {
+    public static InputStreamSource withRows(Object[]... rows) {
         Object[][] all = new Object[rows.length + 1][];
         all[0] = HEADERS;
         System.arraycopy(rows, 0, all, 1, rows.length);
         return sheet(new XSSFWorkbook(), all);
     }
 
-    static InputStreamSource sheet(Workbook workbook, Object[]... rows) {
+    public static InputStreamSource sheet(Workbook workbook, Object[]... rows) {
         try (workbook; var out = new ByteArrayOutputStream()) {
             CellStyle dateStyle = workbook.createCellStyle();
             dateStyle.setDataFormat(workbook.createDataFormat().getFormat("dd/mm/yyyy"));

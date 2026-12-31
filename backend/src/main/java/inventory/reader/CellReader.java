@@ -1,4 +1,4 @@
-package inventory.importing;
+package inventory.reader;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -10,6 +10,9 @@ import java.time.format.ResolverStyle;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+
+import inventory.exception.InvalidCellException;
+import inventory.exception.InvalidFileException;
 
 import org.apache.poi.ss.formula.eval.NotImplementedException;
 import org.apache.poi.ss.usermodel.Cell;
