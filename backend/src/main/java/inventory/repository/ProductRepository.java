@@ -13,7 +13,9 @@ import org.springframework.data.repository.Repository;
 
 public interface ProductRepository extends Repository<Product, Long> {
 
-    /** An empty search or category matches everything. LOCATE, unlike LIKE, has no wildcards to escape. */
+    /**
+     * An empty search or category matches everything. LOCATE, unlike LIKE, has no wildcards to escape.
+     */
     @Query("""
             SELECT p FROM Product p
             WHERE (locate(lower(:search), lower(p.sku)) > 0 OR locate(lower(:search), lower(p.name)) > 0)
@@ -25,9 +27,9 @@ public interface ProductRepository extends Repository<Product, Long> {
     List<String> categories();
 
     @Query(nativeQuery = true, value = """
-            SELECT count(DISTINCT sku)                               AS "productCount",
-                   count(*)                                          AS "entryCount",
-                   coalesce(sum(unit_price * quantity), 0)           AS "inventoryValue",
+            SELECT count(DISTINCT sku)                                 AS "productCount",
+                   count(*)                                            AS "entryCount",
+                   coalesce(sum(unit_price * quantity), 0)             AS "inventoryValue",
                    round(avg(CAST(:today AS date) - purchase_date), 1) AS "averageStockAgeDays"
             FROM product
             """)

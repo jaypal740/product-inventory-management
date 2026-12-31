@@ -10,6 +10,8 @@ public interface ProductSummary {
 
     BigDecimal getInventoryValue();
 
-    /** Null when there is no stock. */
+    /**
+     * Returns {@code null} when the inventory is empty.
+     */
     BigDecimal getAverageStockAgeDays();
 }

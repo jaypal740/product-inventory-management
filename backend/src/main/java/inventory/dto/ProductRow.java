@@ -6,8 +6,16 @@ import java.time.temporal.ChronoUnit;
 
 import inventory.entity.Product;
 
-public record ProductRow(long id, String sku, String name, String category, LocalDate purchaseDate,
-                         BigDecimal unitPrice, int quantity, long stockAgeDays) {
+public record ProductRow(
+        long id,
+        String sku,
+        String name,
+        String category,
+        LocalDate purchaseDate,
+        BigDecimal unitPrice,
+        int quantity,
+        long stockAgeDays
+) {
 
     public static ProductRow of(Product product, LocalDate today) {
         return new ProductRow(product.getId(), product.getSku(), product.getName(), product.getCategory(),

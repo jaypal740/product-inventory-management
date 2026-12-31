@@ -1,5 +1,7 @@
 package inventory.dto;
 
-/** @param row row number as Excel shows it, starting at 1 */
+/**
+ * A validation error with the one-based row number shown in Excel.
+ */
 public record RowError(int row, String column, String message) {
 }

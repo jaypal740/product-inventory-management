@@ -24,8 +24,11 @@ class ProductController {
     }
 
     @GetMapping
-    PagedModel<ProductRow> list(@RequestParam(defaultValue = "") String search,
-                                @RequestParam(defaultValue = "") String category, Pageable pageable) {
+    PagedModel<ProductRow> list(
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "") String category,
+            Pageable pageable
+    ) {
         return new PagedModel<>(products.list(search, category, pageable));
     }
 

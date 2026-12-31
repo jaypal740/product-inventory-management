@@ -25,7 +25,9 @@ import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.FormulaEvaluator;
 import org.apache.poi.ss.usermodel.Workbook;
 
-/** Reads typed values from cells, evaluating formulas where needed. */
+/**
+ * Reads typed values from cells, evaluating formulas where needed.
+ */
 class CellReader {
 
     private static final BigDecimal MAX_PRICE = new BigDecimal("9999999999.99");
@@ -36,7 +38,9 @@ class CellReader {
     private static final Pattern NUMBER = Pattern.compile("(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)");
     private static final Pattern AMOUNT = Pattern.compile("-?\\p{Sc}?\\s*" + NUMBER);
 
-    /** Any symbol but $, or a cell format such as [$CHF-807]. In [$-409] and [$$-409] there is no other currency. */
+    /**
+     * Any symbol but $, or a cell format such as [$CHF-807]. In [$-409] and [$$-409] there is no other currency.
+     */
     private static final Pattern FOREIGN_CURRENCY = Pattern.compile("[\\p{Sc}&&[^$]]|\\[\\$(?!US|\\$|-)");
 
     private static final DateTimeFormatter DATE = new DateTimeFormatterBuilder()
@@ -104,7 +108,9 @@ class CellReader {
         return quantity.intValueExact();
     }
 
-    /** Also true for formulas that return an empty text, which templates often have below the last row. */
+    /**
+     * Also true for formulas that return an empty text, which templates often have below the last row.
+     */
     boolean isBlank(Cell cell) {
         if (cell == null || cell.getCellType() == CellType.BLANK) {
             return true;
@@ -121,12 +127,16 @@ class CellReader {
         return value.getCellType() == CellType.STRING && normaliseSpaces(value.getStringValue()).isEmpty();
     }
 
-    /** Text pasted from web pages or typed over several lines has spaces that look alike but do not match. */
+    /**
+     * Text pasted from web pages or typed over several lines has spaces that look alike but do not match.
+     */
     static String normaliseSpaces(String text) {
         return SPACES.matcher(text).replaceAll(" ").strip();
     }
 
-    /** The cell as Excel displays it, without evaluating formulas. */
+    /**
+     * The cell as Excel displays it, without evaluating formulas.
+     */
     String displayed(Cell cell) {
         return formatter.formatCellValue(cell);
     }
@@ -158,7 +168,8 @@ class CellReader {
             return LocalDate.parse(text, DATE);
         } catch (DateTimeParseException e) {
             throw new InvalidCellException(
-                    "'%s' is not a valid date. Use yyyy-MM-dd, dd/MM/yyyy, dd-MM-yyyy or dd-MMM-yyyy".formatted(text), e);
+                    "'%s' is not a valid date. Use yyyy-MM-dd, dd/MM/yyyy, dd-MM-yyyy or dd-MMM-yyyy"
+                            .formatted(text), e);
         }
     }
 

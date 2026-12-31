@@ -19,7 +19,9 @@ public class ImportRepository {
         this.jdbc = jdbc;
     }
 
-    /** Returns the rows that were not inserted because an earlier import stored them. */
+    /**
+     * Returns the rows that were not inserted because an earlier import stored them.
+     */
     public List<KnownRow> insertNew(List<ProductEntry> entries) {
         if (entries.isEmpty()) {
             return List.of();

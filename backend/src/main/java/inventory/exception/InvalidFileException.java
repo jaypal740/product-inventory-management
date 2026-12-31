@@ -1,6 +1,8 @@
 package inventory.exception;
 
-/** The file as a whole cannot be imported. The message is shown to the user. */
+/**
+ * The file as a whole cannot be imported. The message is shown to the user.
+ */
 public class InvalidFileException extends RuntimeException {
 
     public InvalidFileException(String message) {

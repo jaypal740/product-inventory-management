@@ -44,7 +44,9 @@ public class InventorySheetReader {
         this.maxRows = maxRows;
     }
 
-    /** Synchronized because an open workbook takes hundreds of megabytes, so several at once could exhaust the heap. */
+    /**
+     * Reads one workbook at a time to limit peak memory usage.
+     */
     public synchronized ParsedSheet read(InputStreamSource file) {
         requireModestSize(file);
         try (InputStream content = file.getInputStream(); Workbook workbook = open(content)) {
@@ -57,7 +59,9 @@ public class InventorySheetReader {
         }
     }
 
-    /** An .xlsx is a zip file, so a small upload can expand to far more than fits in memory. */
+    /**
+     * An .xlsx is a zip file, so a small upload can expand to far more than fits in memory.
+     */
     private void requireModestSize(InputStreamSource file) {
         long limit = Math.max(MIN_UNZIPPED_LIMIT, maxRows * UNZIPPED_BYTES_PER_ROW);
         long unzipped = 0;
@@ -170,7 +174,9 @@ public class InventorySheetReader {
             this.cells = cells;
         }
 
-        /** Every column is read even after a failure, so the user sees all problems of a row at once. */
+        /**
+         * Every column is read even after a failure, so the user sees all problems of a row at once.
+         */
         ProductEntry parse(LocalDate today) {
             String sku = read(Column.SKU, cell -> cells.text(cell, 64));
             String name = read(Column.NAME, cell -> cells.text(cell, 255));
