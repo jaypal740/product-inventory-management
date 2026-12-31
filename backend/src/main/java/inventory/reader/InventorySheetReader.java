@@ -41,7 +41,7 @@ public class InventorySheetReader {
     private final Clock clock;
     private final int maxRows;
 
-    InventorySheetReader(Clock clock, ImportProperties importProperties) {
+    public InventorySheetReader(Clock clock, ImportProperties importProperties) {
         this.clock = clock;
         this.maxRows = importProperties.maxRows();
     }

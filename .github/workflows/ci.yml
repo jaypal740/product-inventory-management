@@ -18,7 +18,7 @@ jobs:
           distribution: corretto
           java-version: 27
           cache: maven
-      - run: mvn -B test
+      - run: mvn -B verify
         working-directory: backend
 
   frontend:

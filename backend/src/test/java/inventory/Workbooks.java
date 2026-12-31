@@ -1,4 +1,4 @@
-package inventory.reader;
+package inventory;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -14,13 +14,16 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.InputStreamSource;
 
-/** Builds small workbooks. Strings starting with "=" become formulas. */
+/**
+ * Builds test workbooks. Values starting with {@code =} are written as formulas.
+ */
 public final class Workbooks {
 
-    public static final Object[] HEADERS =
-            {"Product SKU", "Product Name", "Category", "Purchase Date", "Unit Price", "Quantity"};
-
     private Workbooks() {
+    }
+
+    public static Object[] headers() {
+        return row("Product SKU", "Product Name", "Category", "Purchase Date", "Unit Price", "Quantity");
     }
 
     public static Object[] row(Object... values) {
@@ -28,33 +31,38 @@ public final class Workbooks {
     }
 
     public static InputStreamSource withRows(Object[]... rows) {
-        Object[][] all = new Object[rows.length + 1][];
-        all[0] = HEADERS;
-        System.arraycopy(rows, 0, all, 1, rows.length);
-        return sheet(new XSSFWorkbook(), all);
+        Object[][] rowsWithHeaders = new Object[rows.length + 1][];
+        rowsWithHeaders[0] = headers();
+        System.arraycopy(rows, 0, rowsWithHeaders, 1, rows.length);
+        return sheet(new XSSFWorkbook(), rowsWithHeaders);
     }
 
     public static InputStreamSource sheet(Workbook workbook, Object[]... rows) {
-        try (workbook; var out = new ByteArrayOutputStream()) {
+        try (workbook; var output = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet();
             CellStyle dateStyle = workbook.createCellStyle();
             dateStyle.setDataFormat(workbook.createDataFormat().getFormat("dd/mm/yyyy"));
-            Sheet sheet = workbook.createSheet();
-            for (int r = 0; r < rows.length; r++) {
-                Row row = sheet.createRow(r);
-                for (int c = 0; c < rows[r].length; c++) {
-                    fill(row.createCell(c), rows[r][c], dateStyle);
-                }
+
+            for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+                writeRow(sheet.createRow(rowIndex), rows[rowIndex], dateStyle);
             }
-            workbook.write(out);
-            return new ByteArrayResource(out.toByteArray());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+
+            workbook.write(output);
+            return new ByteArrayResource(output.toByteArray());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
         }
     }
 
-    private static void fill(Cell cell, Object value, CellStyle dateStyle) {
+    private static void writeRow(Row row, Object[] values, CellStyle dateStyle) {
+        for (int columnIndex = 0; columnIndex < values.length; columnIndex++) {
+            writeCell(row.createCell(columnIndex), values[columnIndex], dateStyle);
+        }
+    }
+
+    private static void writeCell(Cell cell, Object value, CellStyle dateStyle) {
         switch (value) {
-            case null -> { }
+            case null -> cell.setBlank();
             case String text when text.startsWith("=") -> cell.setCellFormula(text.substring(1));
             case String text -> cell.setCellValue(text);
             case Number number -> cell.setCellValue(number.doubleValue());

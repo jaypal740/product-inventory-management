@@ -81,14 +81,14 @@ For databases that previously applied `V1__create_product.sql`, stop the old bac
 
 ## Tests
 
-The backend tests start a PostgreSQL container, so they need access to the Docker socket.
+From `backend/`, run `mvn test` for unit tests (`*Test`) or `mvn verify` for both suites. Integration tests (`*IT`) use a shared PostgreSQL 18 container managed by Spring Boot and Testcontainers. Docker is required only for integration tests. Controller tests start the server on a random port and use `RestTestClient` to upload temporary Excel files and check HTTP responses.
 
 ```sh
 docker run --rm -v "$PWD/backend:/app" -w /app \
   -v /var/run/docker.sock:/var/run/docker.sock \
   --add-host=host.docker.internal:host-gateway \
   -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
-  maven:3.10-amazoncorretto-27 mvn test
+  maven:3.10-amazoncorretto-27 mvn verify
 ```
 
 The frontend tests run on a copy, so your own `node_modules` stays as it is.

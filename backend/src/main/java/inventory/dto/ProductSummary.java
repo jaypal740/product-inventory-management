@@ -2,16 +2,13 @@ package inventory.dto;
 
 import java.math.BigDecimal;
 
-public interface ProductSummary {
-
-    long getProductCount();
-
-    long getEntryCount();
-
-    BigDecimal getInventoryValue();
-
-    /**
-     * Returns {@code null} when the inventory is empty.
-     */
-    BigDecimal getAverageStockAgeDays();
+/**
+ * @param averageStockAgeDays null when the inventory is empty
+ */
+public record ProductSummary(
+        long productCount,
+        long entryCount,
+        BigDecimal inventoryValue,
+        BigDecimal averageStockAgeDays
+) {
 }
