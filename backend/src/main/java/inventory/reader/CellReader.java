@@ -103,10 +103,12 @@ class CellReader {
     }
 
     int readQuantity(Cell cell) throws InvalidCellException {
-        // Formula results carry floating point noise such as 2.9999999999999996.
-        BigDecimal quantity = readNumber(cell, NUMBER)
-                .setScale(QUANTITY_ROUNDING_SCALE, RoundingMode.HALF_UP)
-                .stripTrailingZeros();
+        BigDecimal quantity = readNumber(cell, NUMBER);
+        if (cell.getCellType() == CellType.FORMULA) {
+            // Allow floating-point noise in calculated quantities only.
+            quantity = quantity.setScale(QUANTITY_ROUNDING_SCALE, RoundingMode.HALF_UP);
+        }
+        quantity = quantity.stripTrailingZeros();
         if (quantity.scale() > 0) {
             throw new InvalidCellException("must be a whole number, found %s".formatted(quantity.toPlainString()));
         }
@@ -252,12 +254,11 @@ class CellReader {
             throw new InvalidCellException("%s: formula uses a function that is not supported (%s)"
                     .formatted(cell.getAddress(), cell.getCellFormula()), e);
         } catch (RuntimeException e) {
-            // POI has no common type for the rest: links to other workbooks, unknown names, damaged cells.
+            // POI uses several runtime exceptions for broken links, unknown names and damaged cells.
             throw new InvalidCellException("%s: %s".formatted(cell.getAddress(),
                     isFormula ? "formula cannot be evaluated" : "cell cannot be read"), e);
         } catch (StackOverflowError e) {
-            // POI follows references recursively. Trying every other cell of such a chain would take minutes,
-            // so this rejects the file and not only the row.
+            // Stop here to avoid evaluating the same recursive chain for every remaining cell.
             throw new InvalidFileException(
                     "%s: formula depends on too many other cells".formatted(cell.getAddress()), e);
         }

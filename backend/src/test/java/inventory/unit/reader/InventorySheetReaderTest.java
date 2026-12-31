@@ -6,9 +6,12 @@ import static inventory.Workbooks.sheet;
 import static inventory.Workbooks.withRows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +32,7 @@ import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.poifs.crypt.EncryptionInfo;
 import org.apache.poi.poifs.crypt.EncryptionMode;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -269,6 +273,7 @@ class InventorySheetReaderTest {
 
     @ParameterizedTest
     @CsvSource({
+            "0.0000000001, 'must be a whole number, found 0.0000000001'",
             "2.5, 'must be a whole number, found 2.5'",
             "-1, 'must be zero or more, found -1'",
             "3000000000, must not exceed 2147483647"})
@@ -446,7 +451,8 @@ class InventorySheetReaderTest {
         // GIVEN a formula in a workbook using the 1904 calendar
         try (var workbook = new XSSFWorkbook(withRows(
                     row("A", "B", "C", "2026-01-31", 1, "=YEAR(DATE(2025,3,1))"),
-                    row("D", "E", "F", "2026-01-31", 1, 1)).getInputStream());
+                    row("D", "E", "F", "2026-01-31", 1, 1),
+                    row("=1+2", "Mouse", "USB", "2026-01-31", 1, 1)).getInputStream());
                 var output = new ByteArrayOutputStream()) {
             workbook.getCTWorkbook().getWorkbookPr().setDate1904(true);
             workbook.write(output);
@@ -454,10 +460,12 @@ class InventorySheetReaderTest {
             // WHEN the reader evaluates each row
             var sheet = inventorySheetReader.read(new ByteArrayResource(output.toByteArray()));
 
-            // THEN the formula fails while the other row survives
+            // THEN both formula rows fail and the plain row survives
             assertThat(sheet.entries()).hasSize(1);
-            assertThat(sheet.errors()).containsExactly(new RowError(2, "Quantity",
-                    "F2: formulas cannot be evaluated in a workbook that uses the 1904 date system"));
+            String reason = "formulas cannot be evaluated in a workbook that uses the 1904 date system";
+            assertThat(sheet.errors()).containsExactly(
+                    new RowError(2, "Quantity", "F2: " + reason),
+                    new RowError(4, "Product SKU", "A4: " + reason));
         }
     }
 
@@ -666,6 +674,113 @@ class InventorySheetReaderTest {
         // THEN the error requests password removal
         assertThat(workbookFailure).isInstanceOf(InvalidFileException.class)
                 .hasMessage("The file is password-protected. Remove the password and try again");
+    }
+
+    @Test
+    @DisplayName("Leading blank rows and missing cells preserve Excel row numbers")
+    void read__sparseSheet__reportsMissingQuantity() {
+        // GIVEN a blank row before the headers and a missing trailing quantity
+        var file = sheet(new XSSFWorkbook(), row(null, "  "), headers(),
+                row("A", "Mouse", "Input", "2026-01-31", 2), row());
+
+        // WHEN the reader skips the blank rows
+        var result = inventorySheetReader.read(file);
+
+        // THEN the only data row is rejected at its original position
+        assertThat(result.totalRows()).isOne();
+        assertThat(result.errors()).containsExactly(new RowError(3, "Quantity", "is empty"));
+    }
+
+    @Test
+    @DisplayName("The SKU length limit applies before persistence")
+    void read__oversizedSku__reportsLengthLimit() {
+        // GIVEN a SKU one character longer than the column allows
+        var file = workbookWithRow("A".repeat(65), "2026-01-31", 1, 1);
+
+        // WHEN the reader validates the row
+        var error = errorFor(file);
+
+        // THEN the message includes the allowed length
+        assertThat(error).isEqualTo(new RowError(2, "Product SKU", "is longer than 64 characters"));
+    }
+
+    @Test
+    @DisplayName("Boolean formulas retain their Excel text in SKU cells")
+    void read__booleanFormulas__preservesText() {
+        // GIVEN formulas returning both boolean values
+        var file = withRows(
+                row("=1=1", "Mouse", "Input", "2026-01-31", 1, 1),
+                row("=1=2", "Cable", "USB", "2026-01-31", 1, 1));
+
+        // WHEN the formula results are read as text
+        var result = inventorySheetReader.read(file);
+
+        // THEN both values are retained
+        assertThat(result.entries()).extracting(ProductEntry::sku).containsExactly("TRUE", "FALSE");
+    }
+
+    @Test
+    @DisplayName("An Excel error value is distinguished from a failing formula")
+    void read__excelErrorCell__reportsCellAddress() throws IOException {
+        // GIVEN an explicit error in the quantity column
+        var source = workbookWithRow("A", "2026-01-31", 2, 1);
+        var output = new ByteArrayOutputStream();
+        try (var workbook = new XSSFWorkbook(source.getInputStream())) {
+            workbook.getSheetAt(0).getRow(1).getCell(5).setCellErrorValue(FormulaError.NA.getCode());
+            workbook.write(output);
+        }
+
+        // WHEN the workbook is read
+        var error = errorFor(new ByteArrayResource(output.toByteArray()));
+
+        // THEN the error identifies the original cell
+        assertThat(error).isEqualTo(new RowError(2, "Quantity", "F2: cell contains #N/A"));
+    }
+
+    @Test
+    @DisplayName("A workbook without a worksheet is rejected")
+    void read__noSheets__rejectsWorkbook() throws IOException {
+        // GIVEN an XLSX container with no worksheets
+        var output = new ByteArrayOutputStream();
+        try (var workbook = new XSSFWorkbook()) {
+            workbook.write(output);
+        }
+
+        // WHEN the reader attempts to locate the first sheet
+        var failure = catchThrowable(() -> inventorySheetReader.read(new ByteArrayResource(output.toByteArray())));
+
+        // THEN the caller receives an actionable file error
+        assertThat(failure).isInstanceOf(InvalidFileException.class).hasMessage("The workbook has no sheets");
+    }
+
+    @Test
+    @DisplayName("An upload stream failure is reported as an unreadable workbook")
+    void read__unavailableStream__preservesCause() {
+        // GIVEN an upload that cannot be opened
+        var cause = new IOException("Stream unavailable");
+        InputStreamSource file = () -> {
+            throw cause;
+        };
+
+        // WHEN the reader checks the archive size
+        var failure = catchThrowable(() -> inventorySheetReader.read(file));
+
+        // THEN the file error retains the original cause for logging
+        assertThat(failure).isInstanceOf(InvalidFileException.class).hasCause(cause);
+    }
+
+    @Test
+    @DisplayName("A file that disappears after the size check is rejected")
+    void read__secondOpenFails__reportsReadFailure() throws IOException {
+        // GIVEN an upload that can only be opened once
+        var file = mock(InputStreamSource.class);
+        when(file.getInputStream()).thenReturn(InputStream.nullInputStream()).thenThrow(new IOException("Closed"));
+
+        // WHEN the reader reopens the stream to parse the workbook
+        var failure = catchThrowable(() -> inventorySheetReader.read(file));
+
+        // THEN the response describes the read failure without implementation details
+        assertThat(failure).isInstanceOf(InvalidFileException.class).hasMessage("The file could not be read");
     }
 
     private InputStreamSource workbookWithRow(Object sku, Object date, Object price, Object quantity) {

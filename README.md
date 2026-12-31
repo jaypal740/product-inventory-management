@@ -81,15 +81,17 @@ For databases that previously applied `V1__create_product.sql`, stop the old bac
 
 ## Tests
 
-From `backend/`, run `mvn test` for unit tests (`*Test`) or `mvn verify` for both suites. Integration tests (`*IT`) use a shared PostgreSQL 18 container managed by Spring Boot and Testcontainers. Docker is required only for integration tests. Controller tests start the server on a random port and use `RestTestClient` to upload temporary Excel files and check HTTP responses.
+From `backend/`, run `mvn test` for unit tests (`*Test`) or `mvn clean verify` for both suites. Integration tests (`*IT`) use a shared PostgreSQL 18 container managed by Spring Boot and Testcontainers. Docker is required only for integration tests. Controller tests start the server on a random port and use `RestTestClient` to upload temporary Excel files and check HTTP responses.
 
 ```sh
 docker run --rm -v "$PWD/backend:/app" -w /app \
   -v /var/run/docker.sock:/var/run/docker.sock \
   --add-host=host.docker.internal:host-gateway \
   -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
-  maven:3.10-amazoncorretto-27 mvn verify
+  maven:3.10-amazoncorretto-27 mvn clean verify
 ```
+
+JaCoCo combines both backend suites in `backend/target/site/jacoco/index.html`. Verification requires at least 95.1% line and branch coverage across the backend. Use a clean build to discard previous coverage data.
 
 The frontend tests run on a copy, so your own `node_modules` stays as it is.
 

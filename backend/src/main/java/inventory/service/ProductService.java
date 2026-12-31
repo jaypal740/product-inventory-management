@@ -47,12 +47,12 @@ public class ProductService {
         // Serialize the duplicate check and insert while allowing inventory reads.
         productRepository.lockForImport();
         var productSkus = entries.stream().map(ProductEntry::sku).distinct().toList();
-        var existingKeys = new HashSet<>(productRepository.findBySkuIn(productSkus));
+        var seenKeys = new HashSet<>(productRepository.findBySkuIn(productSkus));
         List<KnownRow> duplicates = new ArrayList<>();
         List<Product> newProducts = new ArrayList<>();
 
         for (ProductEntry entry : entries) {
-            if (existingKeys.contains(entry.key())) {
+            if (!seenKeys.add(entry.key())) {
                 duplicates.add(new KnownRow(entry.row(), entry.sku(), entry.purchaseDate()));
             } else {
                 newProducts.add(new Product(entry.sku(), entry.name(), entry.category(),
@@ -65,7 +65,7 @@ public class ProductService {
     }
 
     public Page<ProductRow> listProducts(String search, String category, Pageable pageable) {
-        // PostgreSQL cannot store this character, and fails when asked to look for it.
+        // PostgreSQL text parameters cannot contain a null character.
         if (search.contains("\0") || category.contains("\0")) {
             throw new InvalidProductQueryException("The filter contains an unprintable character");
         }

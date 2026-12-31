@@ -62,14 +62,14 @@ public class InventorySheetReader {
     }
 
     /**
-     * An .xlsx is a zip file, so a small upload can expand to far more than fits in memory.
+     * Checks the expanded size of XLSX archives before opening them in memory.
      */
     private void validateUncompressedSize(InputStreamSource file) {
         long maxUncompressedBytes = Math.max(MIN_UNZIPPED_LIMIT, maxRows * UNZIPPED_BYTES_PER_ROW);
         long uncompressedBytes = 0;
         try (var zip = new ZipInputStream(file.getInputStream())) {
+            var buffer = new byte[8192];
             while (zip.getNextEntry() != null) {
-                var buffer = new byte[8192];
                 for (int bytesRead = zip.read(buffer); bytesRead != -1; bytesRead = zip.read(buffer)) {
                     uncompressedBytes += bytesRead;
                     if (uncompressedBytes > maxUncompressedBytes) {

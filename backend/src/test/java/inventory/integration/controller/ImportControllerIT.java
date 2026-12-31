@@ -18,8 +18,11 @@ import inventory.dto.RowError;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.util.LinkedMultiValueMap;
 
 class ImportControllerIT extends BaseControllerIT {
 
@@ -155,5 +158,62 @@ class ImportControllerIT extends BaseControllerIT {
         // THEN the problem response includes the configured limits
         assertThat(requireProblem(response, HttpStatus.CONTENT_TOO_LARGE).getDetail())
                 .contains("10 MB", "11 MB");
+    }
+
+    @Test
+    @DisplayName("A failed database write rolls back every row and hides internal details")
+    @Sql(statements = "ALTER TABLE product ADD CONSTRAINT test_failed_insert CHECK (sku <> 'FAIL')")
+    @Sql(statements = "ALTER TABLE product DROP CONSTRAINT test_failed_insert",
+            executionPhase = Sql.ExecutionPhase.AFTER_TEST_METHOD)
+    void importWorkbook__databaseFailure__returnsSafeErrorAndRollsBack() throws IOException {
+        // GIVEN a test database constraint that rejects only the second purchase
+        var file = writeWorkbook("rollback.xlsx", withRows(
+                row("OK", "Cable", "USB", "2026-06-01", 1, 2),
+                row("FAIL", "Mouse", "Input", "2026-06-01", 2, 3)));
+
+        // WHEN the server attempts to persist both rows
+        var response = upload(file);
+        var products = restTestClient.get()
+                .uri(PRODUCTS)
+                .exchange();
+
+        // THEN no SQL details escape and no partial import remains
+        var problem = requireProblem(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(problem.getDetail()).isEqualTo("The request could not be completed.");
+        assertThat(problem.getProperties()).isNullOrEmpty();
+        assertThat(requireSuccess(products, ProductPage.class).content()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Multipart uploads must include the file field")
+    void importWorkbook__missingFilePart__returnsBadRequest() throws IOException {
+        // GIVEN a real workbook under the wrong field name
+        var file = writeWorkbook("stock.xlsx", withRows(row("A", "Mouse", "Input", "2026-06-01", 1, 1)));
+        var form = new LinkedMultiValueMap<String, Object>();
+        form.add("workbook", new FileSystemResource(file));
+
+        // WHEN the client submits the multipart request
+        var response = restTestClient.post()
+                .uri(IMPORTS)
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(form)
+                .exchange();
+
+        // THEN the error identifies the missing part
+        assertThat(requireProblem(response, HttpStatus.BAD_REQUEST).getDetail()).contains("file");
+    }
+
+    @Test
+    @DisplayName("Reading the upload endpoint returns method not allowed")
+    void importWorkbook__getRequest__returnsMethodNotAllowed() {
+        // GIVEN an endpoint that accepts uploads only
+        var request = restTestClient.get().uri(IMPORTS);
+
+        // WHEN a client tries to read the endpoint
+        var response = request.exchange();
+
+        // THEN Spring preserves the allowed method and error status
+        response.expectHeader().valueEquals("Allow", "POST");
+        requireProblem(response, HttpStatus.METHOD_NOT_ALLOWED);
     }
 }

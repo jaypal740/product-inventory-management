@@ -75,4 +75,20 @@ class ProductServiceIT extends BasePostgresIT {
                 .extracting(product -> product.getQuantity())
                 .containsExactlyInAnyOrder(3, 4);
     }
+
+    @Test
+    @DisplayName("Repeated keys within one save keep the first purchase")
+    void saveNewProducts__duplicateInBatch__skipsLaterEntry() {
+        // GIVEN two entries with the same SKU and date in a single batch
+        var date = LocalDate.of(2026, 6, 1);
+        var first = new ProductEntry(2, "A", "Cable", "USB", date, BigDecimal.ONE, 3);
+        var duplicate = new ProductEntry(3, "A", "Cable", "USB", date, BigDecimal.ONE, 5);
+
+        // WHEN the product service receives both entries directly
+        var skipped = productService.saveNewProducts(List.of(first, duplicate));
+
+        // THEN the second row is reported and the original quantity is stored
+        assertThat(skipped).containsExactly(new ImportResult.KnownRow(3, "A", date));
+        assertThat(productRepository.findAll()).extracting(product -> product.getQuantity()).containsExactly(3);
+    }
 }

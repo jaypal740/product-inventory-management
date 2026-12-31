@@ -230,15 +230,16 @@ class ProductControllerIT extends BaseControllerIT {
         requireProblem(rejected, HttpStatus.BAD_REQUEST);
     }
 
-    @Test
-    @DisplayName("Rejects a search term containing a null character")
-    void listProducts__nullCharacter__returnsBadRequest() {
-        // GIVEN a search containing a null character
+    @ParameterizedTest
+    @ValueSource(strings = {"search", "category"})
+    @DisplayName("Rejects null characters in either inventory filter")
+    void listProducts__nullCharacter__returnsBadRequest(String parameter) {
+        // GIVEN a filter containing a null character
         String term = "\0";
 
         // WHEN the encoded filter reaches the server
         var response = restTestClient.get()
-                .uri(PRODUCTS + "?search={term}", term)
+                .uri(PRODUCTS + "?" + parameter + "={term}", term)
                 .exchange();
 
         // THEN the error explains why the filter cannot be stored
