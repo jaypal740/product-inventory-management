@@ -18,6 +18,7 @@ import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import inventory.config.ImportProperties;
 import inventory.dto.ProductEntry;
 import inventory.dto.RowError;
 import inventory.exception.InvalidFileException;
@@ -37,7 +38,8 @@ import org.springframework.core.io.InputStreamSource;
 class InventorySheetReaderTest {
 
     private final InventorySheetReader inventorySheetReader =
-            new InventorySheetReader(Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC), 50_000);
+            new InventorySheetReader(Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC),
+                    new ImportProperties(50_000));
 
     @Test
     void readsAValidRow() {
@@ -324,7 +326,7 @@ class InventorySheetReaderTest {
 
     @Test
     void appliesASmallerRowLimit() {
-        var limited = new InventorySheetReader(Clock.systemUTC(), 1);
+        var limited = new InventorySheetReader(Clock.systemUTC(), new ImportProperties(1));
         Object[] first = row("A-1", "Mouse", "Input", "2026-01-31", 1, 1);
         Object[] second = row("A-2", "Mouse", "Input", "2026-01-31", 1, 1);
 

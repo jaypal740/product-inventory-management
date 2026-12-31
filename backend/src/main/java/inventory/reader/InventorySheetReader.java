@@ -13,9 +13,11 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.zip.ZipInputStream;
 
+import inventory.config.ImportProperties;
 import inventory.dto.ParsedSheet;
 import inventory.dto.ProductEntry;
 import inventory.dto.RowError;
+import inventory.entity.Product;
 import inventory.exception.InvalidCellException;
 import inventory.exception.InvalidFileException;
 
@@ -25,7 +27,6 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Component;
 
@@ -39,9 +40,9 @@ public class InventorySheetReader {
     private final Clock clock;
     private final int maxRows;
 
-    InventorySheetReader(Clock clock, @Value("${inventory.import.max-rows}") int maxRows) {
+    InventorySheetReader(Clock clock, ImportProperties importProperties) {
         this.clock = clock;
-        this.maxRows = maxRows;
+        this.maxRows = importProperties.maxRows();
     }
 
     /**
@@ -179,9 +180,9 @@ public class InventorySheetReader {
          * Every column is read even after a failure, so the user sees all problems of a row at once.
          */
         ProductEntry parse(LocalDate today) {
-            String sku = readCell(Column.SKU, cell -> cellReader.readText(cell, 64));
-            String name = readCell(Column.NAME, cell -> cellReader.readText(cell, 255));
-            String category = readCell(Column.CATEGORY, cell -> cellReader.readText(cell, 100));
+            String sku = readCell(Column.SKU, cell -> cellReader.readText(cell, Product.SKU_MAX_LENGTH));
+            String name = readCell(Column.NAME, cell -> cellReader.readText(cell, Product.NAME_MAX_LENGTH));
+            String category = readCell(Column.CATEGORY, cell -> cellReader.readText(cell, Product.CATEGORY_MAX_LENGTH));
             LocalDate purchaseDate = readCell(Column.PURCHASE_DATE, cell -> cellReader.readPurchaseDate(cell, today));
             BigDecimal unitPrice = readCell(Column.UNIT_PRICE, cellReader::readUnitPrice);
             Integer quantity = readCell(Column.QUANTITY, cellReader::readQuantity);

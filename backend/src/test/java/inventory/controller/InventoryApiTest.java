@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
@@ -29,6 +30,7 @@ import inventory.service.ImportService;
 import inventory.service.ProductService;
 
 import jakarta.persistence.EntityManager;
+import jakarta.validation.ConstraintViolationException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,7 +45,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.InputStreamSource;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -150,9 +151,19 @@ class InventoryApiTest {
                 .toList();
 
         assertThatThrownBy(() -> productService.saveNewProducts(entries))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(ConstraintViolationException.class);
         assertThat(productRepository.count())
                 .isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'   ',Name,Category", "SKU,'   ',Category", "SKU,Name,'   '"})
+    void rejectsBlankFieldsWhenSavingDirectly(String sku, String name, String category) {
+        var entry = new ProductEntry(2, sku, name, category, LocalDate.of(2026, 6, 1), BigDecimal.ONE, 1);
+
+        assertThatThrownBy(() -> productService.saveNewProducts(List.of(entry)))
+                .isInstanceOf(ConstraintViolationException.class);
+        assertThat(productRepository.count()).isZero();
     }
 
     @Test
@@ -258,6 +269,15 @@ class InventoryApiTest {
                 row("A-1", "USB cable", "Cables", "2026-06-10", 1, 1),
                 row("B-1", "USB hub", "Adapters", "2026-06-10", 1, 1),
                 row("C_1", "HDMI cable 100% copper", "Cables", "2026-06-10", 1, 1)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"search, 255", "category, 100"})
+    void validatesFilterLength(String parameter, int maxLength) throws Exception {
+        mockMvc.perform(get("/api/products").param(parameter, "a".repeat(maxLength)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/products").param(parameter, "a".repeat(maxLength + 1)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -67,11 +67,17 @@ Otherwise valid rows are saved, and each rejected row is listed with its Excel r
 | Endpoint | |
 |---|---|
 | `POST /api/imports` | Multipart upload, field `file` |
-| `GET /api/products?page=0&size=10&sort=unitPrice,desc` | One page of entries. `search` (part of the SKU or name) and `category` are optional |
+| `GET /api/products?page=0&size=10&sort=unitPrice,desc` | One page of entries. `search` (part of the SKU or name) and `category` are optional, with limits of 255 and 100 characters respectively |
 | `GET /api/products/categories` | Category names for the filter |
 | `GET /api/products/summary` | The three totals |
 
 Rejected requests return `application/problem+json` with the reason in `detail`.
+
+## Database migrations
+
+Add SQL files under `backend/src/main/resources/db/migration` using `VyyyyMMddHHmmss__description.sql` with a UTC timestamp. Keep applied migrations unchanged. Flyway validates their checksums at startup. Make corrections in a new migration.
+
+For databases that previously applied `V1__create_product.sql`, stop the old backend and run [the one-time history update](backend/scripts/align_flyway_history.sql) against the inventory database before starting the new version. It checks the original checksum and updates only the version and script name. Skip this step for new databases.
 
 ## Tests
 

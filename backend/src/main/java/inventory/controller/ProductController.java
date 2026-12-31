@@ -4,7 +4,10 @@ import java.util.List;
 
 import inventory.dto.ProductRow;
 import inventory.dto.ProductSummary;
+import inventory.entity.Product;
 import inventory.service.ProductService;
+
+import jakarta.validation.constraints.Size;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
@@ -25,8 +28,8 @@ class ProductController {
 
     @GetMapping
     PagedModel<ProductRow> listProducts(
-            @RequestParam(defaultValue = "") String search,
-            @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "") @Size(max = Product.NAME_MAX_LENGTH) String search,
+            @RequestParam(defaultValue = "") @Size(max = Product.CATEGORY_MAX_LENGTH) String category,
             Pageable pageable
     ) {
         return new PagedModel<>(productService.listProducts(search, category, pageable));

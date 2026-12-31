@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import inventory.entity.Product;
 import inventory.exception.InvalidCellException;
 import inventory.exception.InvalidFileException;
 
@@ -30,7 +31,8 @@ import org.apache.poi.ss.usermodel.Workbook;
  */
 class CellReader {
 
-    private static final BigDecimal MAX_PRICE = new BigDecimal("9999999999.99");
+    private static final BigDecimal MAX_PRICE = BigDecimal.TEN.pow(Product.PRICE_PRECISION)
+            .subtract(BigDecimal.ONE).movePointLeft(Product.PRICE_SCALE);
     private static final BigDecimal MAX_QUANTITY = BigDecimal.valueOf(Integer.MAX_VALUE);
     private static final LocalDate EARLIEST_DATE = LocalDate.of(1900, 1, 1);
     private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
@@ -84,7 +86,7 @@ class CellReader {
         BigDecimal price = readNumber(cell, AMOUNT);
         validateCurrency(cell);
         requireBetweenZeroAnd(MAX_PRICE, price);
-        return price.setScale(2, RoundingMode.HALF_UP);
+        return price.setScale(Product.PRICE_SCALE, RoundingMode.HALF_UP);
     }
 
     private void validateCurrency(Cell cell) throws InvalidCellException {
